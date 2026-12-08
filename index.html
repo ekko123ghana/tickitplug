@@ -1244,12 +1244,159 @@
       return "GHS " + Number(amount).toLocaleString("en-US");
     }
 
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, (character) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;"
+      })[character]);
+    }
+
+    function normalizeEventText(value) {
+      return typeof value === "string" ? value.trim().toLowerCase() : "";
+    }
+
+    function getCustomEventId(name, venue) {
+      return `custom:${encodeURIComponent(normalizeEventText(name))}:${encodeURIComponent(normalizeEventText(venue))}`;
+    }
+
+    function readUserListings() {
+      try {
+        const storedListings = localStorage.getItem("tickitplug_user_listings_v1");
+        const listings = storedListings === null ? [] : JSON.parse(storedListings);
+        if (!Array.isArray(listings)) {
+          throw new TypeError("Saved listings must be an array.");
+        }
+
+        const validListings = listings.filter((listing) => {
+          if (!listing || typeof listing !== "object") return false;
+          const qty = Number(listing.qty);
+          const priceGHS = Number(listing.priceGHS);
+          const gateGHS = Number(listing.gateGHS);
+          return (
+            typeof listing.eventName === "string" &&
+            typeof listing.dateTime === "string" &&
+            typeof listing.venue === "string" &&
+            typeof listing.ticketTier === "string" &&
+            (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
+            Number.isInteger(qty) &&
+            qty > 0 &&
+            Number.isFinite(priceGHS) &&
+            priceGHS > 0 &&
+            Number.isFinite(gateGHS) &&
+            gateGHS > 0
+          );
+        });
+
+        if (validListings.length !== listings.length) {
+          console.warn("Some saved listings were skipped because their details were invalid.");
+        }
+        return validListings;
+      } catch (error) {
+        console.error("Unable to read saved listings from localStorage.", error);
+        return [];
+      }
+    }
+
+    function savedListingMatchesEvent(listing, event) {
+      const eventIdMatches =
+        listing.eventId !== null &&
+        listing.eventId !== undefined &&
+        String(listing.eventId) === String(event.id);
+      const eventDetailsMatch =
+        normalizeEventText(listing.eventName) === normalizeEventText(event.name) &&
+        normalizeEventText(listing.venue) === normalizeEventText(event.venue);
+      return eventIdMatches || eventDetailsMatch;
+    }
+
+    function createCustomEvent(listings) {
+      const firstListing = listings[0];
+      const lowestListing = listings.reduce(
+        (lowest, listing) => listing.priceGHS < lowest.priceGHS ? listing : lowest,
+        firstListing
+      );
+      const isDiscount = lowestListing.priceGHS < lowestListing.gateGHS;
+      const discountPercent = isDiscount
+        ? Math.round(((lowestListing.gateGHS - lowestListing.priceGHS) / lowestListing.gateGHS) * 100)
+        : 0;
+
+      return {
+        id: getCustomEventId(firstListing.eventName, firstListing.venue),
+        name: firstListing.eventName,
+        category: "Fan Event",
+        date: firstListing.dateTime,
+        venue: firstListing.venue,
+        passType: "Regular Ticket & VIP Ticket",
+        fanListingsCount: listings.length,
+        ticketsAvailable: listings.reduce((total, listing) => total + listing.qty, 0),
+        startingPriceGHS: lowestListing.priceGHS,
+        gatePriceGHS: lowestListing.gateGHS,
+        dealBadge: isDiscount ? `${discountPercent}% below gate` : "At gate price",
+        isDiscount,
+        gradient: "linear-gradient(135deg, #0f766e, #00a3ff)",
+        listings: []
+      };
+    }
+
+    function getEventsWithUserListings() {
+      const userListings = readUserListings();
+      const eventsWithCounts = eventsData.map((event) => {
+        const matches = userListings.filter((listing) => savedListingMatchesEvent(listing, event));
+        if (matches.length === 0) return event;
+
+        const lowestSavedListing = matches.reduce(
+          (lowest, listing) => listing.priceGHS < lowest.priceGHS ? listing : lowest,
+          matches[0]
+        );
+        const hasLowerSavedPrice = lowestSavedListing.priceGHS < event.startingPriceGHS;
+        const startingPriceGHS = hasLowerSavedPrice
+          ? lowestSavedListing.priceGHS
+          : event.startingPriceGHS;
+        const gatePriceGHS = hasLowerSavedPrice
+          ? lowestSavedListing.gateGHS
+          : event.gatePriceGHS;
+        const isDiscount = startingPriceGHS < gatePriceGHS;
+        const discountPercent = isDiscount
+          ? Math.round(((gatePriceGHS - startingPriceGHS) / gatePriceGHS) * 100)
+          : 0;
+
+        return {
+          ...event,
+          fanListingsCount: event.fanListingsCount + matches.length,
+          ticketsAvailable: event.ticketsAvailable + matches.reduce((total, listing) => total + listing.qty, 0),
+          startingPriceGHS,
+          gatePriceGHS,
+          dealBadge: hasLowerSavedPrice
+            ? (isDiscount ? `${discountPercent}% below gate` : "At gate price")
+            : event.dealBadge,
+          isDiscount: hasLowerSavedPrice ? isDiscount : event.isDiscount
+        };
+      });
+
+      const customEventGroups = new Map();
+      userListings.forEach((listing) => {
+        const matchesExistingEvent = eventsData.some((event) => savedListingMatchesEvent(listing, event));
+        if (!listing.isNewEvent || matchesExistingEvent) return;
+
+        const key = `${normalizeEventText(listing.eventName)}\u0000${normalizeEventText(listing.venue)}`;
+        if (!customEventGroups.has(key)) customEventGroups.set(key, []);
+        customEventGroups.get(key).push(listing);
+      });
+
+      const customEvents = Array.from(customEventGroups.values()).map(createCustomEvent);
+      return eventsWithCounts.concat(customEvents);
+    }
+
     const eventsGrid = document.getElementById("eventsGrid");
     const searchInput = document.getElementById("searchInput");
     const clearSearchBtn = document.getElementById("clearSearchBtn");
     const resetSearchBtn = document.getElementById("resetSearchBtn");
     const resultsCount = document.getElementById("resultsCount");
     const emptyState = document.getElementById("emptyState");
+
+    const allEvents = getEventsWithUserListings();
 
     // Render Event Cards
     function renderEvents(list) {
@@ -1275,23 +1422,23 @@
         card.innerHTML = `
           <div class="card-banner" style="background: ${event.gradient};">
             <div class="card-banner-top">
-              <span class="card-type-badge">${event.passType}</span>
-              <span class="card-deal-badge ${event.isDiscount ? "" : "at-gate"}">${event.dealBadge}</span>
+              <span class="card-type-badge">${escapeHTML(event.passType)}</span>
+              <span class="card-deal-badge ${event.isDiscount ? "" : "at-gate"}">${escapeHTML(event.dealBadge)}</span>
             </div>
-            <span class="card-category">${event.category}</span>
+            <span class="card-category">${escapeHTML(event.category)}</span>
           </div>
           <div class="card-body">
-            <div class="card-date">${event.date}</div>
-            <h3 class="card-title">${event.name}</h3>
+            <div class="card-date">${escapeHTML(event.date)}</div>
+            <h3 class="card-title">${escapeHTML(event.name)}</h3>
             <div class="card-venue">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>
               </svg>
-              <span>${event.venue}</span>
+              <span>${escapeHTML(event.venue)}</span>
             </div>
 
             <div class="card-resale-meta">
-              <span class="fan-listings-pill">${event.fanListingsCount} fan listings</span>
+              <span class="fan-listings-pill">${event.fanListingsCount} fan listing${event.fanListingsCount === 1 ? "" : "s"}</span>
               <span class="tickets-badge">
                 <span class="pill-dot"></span>
                 ${event.ticketsAvailable} available
@@ -1314,13 +1461,14 @@
           </div>
         `;
 
+        const eventUrl = `event.html?id=${encodeURIComponent(event.id)}`;
         card.addEventListener("click", () => {
-          window.location.href = `event.html?id=${event.id}`;
+          window.location.href = eventUrl;
         });
         card.addEventListener("keydown", (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            window.location.href = `event.html?id=${event.id}`;
+            window.location.href = eventUrl;
           }
         });
 
@@ -1333,7 +1481,7 @@
       const query = searchInput.value.trim().toLowerCase();
       clearSearchBtn.classList.toggle("visible", query.length > 0);
 
-      const filtered = eventsData.filter((event) => {
+      const filtered = allEvents.filter((event) => {
         return (
           event.name.toLowerCase().includes(query) ||
           event.venue.toLowerCase().includes(query)
@@ -1358,7 +1506,7 @@
     });
 
     // Initial render
-    renderEvents(eventsData);
+    renderEvents(allEvents);
   </script>
 </body>
 </html>
