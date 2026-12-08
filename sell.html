@@ -829,7 +829,7 @@
           </div>
 
           <button type="submit" class="btn btn-primary">
-            Publish Ticket Listing
+            Preview Listing
           </button>
         </form>
       </div>
@@ -844,8 +844,8 @@
           </svg>
         </div>
         <div>
-          <h2>Listing Published Preview</h2>
-          <p>Your physical ticket listing is ready for Ghanaian fans to book.</p>
+          <h2 id="confirmationHeading">Confirm Your Listing</h2>
+          <p id="confirmationSubtitle">Review your ticket details below before publishing.</p>
         </div>
       </div>
 
@@ -863,8 +863,8 @@
         </div>
 
         <div class="confirmation-actions">
-          <button type="button" id="editListingBtn" class="btn btn-secondary">Edit Listing</button>
-          <a href="index.html" class="btn btn-primary" style="text-decoration: none;">Browse All Events</a>
+          <button type="button" id="editListingBtn" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="confirmPublishBtn" class="btn btn-primary">Done</button>
         </div>
       </div>
     </section>
@@ -969,7 +969,11 @@
 
     const confirmationCard = document.getElementById("confirmationCard");
     const confirmationSummaryList = document.getElementById("confirmationSummaryList");
+    const confirmationHeading = document.getElementById("confirmationHeading");
+    const confirmationSubtitle = document.getElementById("confirmationSubtitle");
+    const confirmationActions = confirmationCard.querySelector(".confirmation-actions");
     const editListingBtn = document.getElementById("editListingBtn");
+    const confirmPublishBtn = document.getElementById("confirmPublishBtn");
     const toastEl = document.getElementById("toast");
 
     let toastTimeout;
@@ -1324,13 +1328,20 @@
       sellFormCard.style.display = "none";
       confirmationCard.classList.add("visible");
       window.scrollTo({ top: 0, behavior: "smooth" });
-      showToast("Listing preview published! Payment is held safely until physical handover and buyer confirmation.");
+      showToast("Review your details and click Done to publish.");
     });
 
     editListingBtn.addEventListener("click", () => {
       confirmationCard.classList.remove("visible");
       sellFormCard.style.display = "block";
       window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    confirmPublishBtn.addEventListener("click", () => {
+      confirmationHeading.textContent = "Listing Published!";
+      confirmationSubtitle.textContent = "Your physical ticket listing is now live for Ghanaian fans.";
+      confirmationActions.innerHTML = '<a href="index.html" class="btn btn-primary" style="text-decoration: none;">Browse All Events</a>';
+      showToast("Listing published! Payment is held safely until physical handover and buyer confirmation.");
     });
 
     // Initialize
