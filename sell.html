@@ -265,9 +265,14 @@
     }
 
     .helper-text {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      margin-top: 5px;
+      background: var(--primary-soft);
+      border: 1px solid #ccebff;
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-top: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
     }
 
     .error-text {
@@ -1078,7 +1083,7 @@
     function updateGateCapHint() {
       const cap = getActiveGatePrice();
       if (cap !== null) {
-        gateCapHint.textContent = `Original gate price cap (${ticketTier.value}): ${formatAmount(cap)} GHS. Asking price cannot exceed this amount.`;
+        gateCapHint.innerHTML = `Original gate price cap (${ticketTier.value}): <strong>${formatAmount(cap)} GHS</strong>. Asking price cannot exceed this amount.`;
       } else if (selectedEventId === "new") {
         gateCapHint.textContent = "Your asking price cannot be higher than the original gate price.";
       } else {
