@@ -866,53 +866,6 @@
     &copy; 2026 TickitPlug &bull; Fan-to-Fan Physical Ticket Resale in Ghana
   </footer>
 
-  <!-- Sell a Ticket Modal -->
-  <div id="sellModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sellModalTitle">
-    <div class="modal">
-      <div class="modal-header">
-        <div>
-          <h2 id="sellModalTitle" class="modal-title">List Your Spare Ticket</h2>
-          <p class="modal-subtitle">Resell at or below original gate price in GHS</p>
-        </div>
-        <button type="button" class="modal-close" id="closeSellModal" aria-label="Close modal">&times;</button>
-      </div>
-      <div class="modal-body">
-        <form id="sellForm">
-          <div class="form-group">
-            <label for="sellPassTitle">Ticket Title</label>
-            <input type="text" id="sellPassTitle" class="form-control" placeholder="e.g., Regular Ticket" required />
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="sellHandoverMethod">Handover Option</label>
-              <select id="sellHandoverMethod" class="form-control">
-                <option value="Public Meetup">Public Meetup</option>
-                <option value="Venue Gate">Venue Gate</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="sellQty">Quantity</label>
-              <input type="number" id="sellQty" class="form-control" min="1" max="10" value="1" required />
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="sellPrice">Resale Price (GHS)</label>
-              <input type="number" id="sellPrice" class="form-control" min="20" step="10" placeholder="400" required />
-            </div>
-            <div class="form-group">
-              <label for="sellLocation">Meetup or Gate Location</label>
-              <input type="text" id="sellLocation" class="form-control" placeholder="e.g., A&amp;C Mall, East Legon" required />
-            </div>
-          </div>
-          <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 6px;">
-            Preview Fan Listing
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-
   <!-- Confirmation Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -1213,11 +1166,6 @@
     const resetFilterBtn = document.getElementById("resetFilterBtn");
     const toastEl = document.getElementById("toast");
 
-    const sellTicketBtn = document.getElementById("sellTicketBtn");
-    const sellModalBackdrop = document.getElementById("sellModalBackdrop");
-    const closeSellModal = document.getElementById("closeSellModal");
-    const sellForm = document.getElementById("sellForm");
-
     let toastTimeout;
     function showToast(message) {
       toastEl.textContent = message;
@@ -1360,34 +1308,6 @@
         b.classList.toggle("active", b.getAttribute("data-filter") === "All");
       });
       renderListings();
-    });
-
-    function closeSell() {
-      sellModalBackdrop.classList.remove("open");
-    }
-
-    closeSellModal.addEventListener("click", closeSell);
-    sellModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === sellModalBackdrop) closeSell();
-    });
-
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeSell();
-    });
-
-    sellForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const title = document.getElementById("sellPassTitle").value.trim();
-      const method = document.getElementById("sellHandoverMethod").value;
-      const qty = document.getElementById("sellQty").value;
-      const price = document.getElementById("sellPrice").value;
-      const location = document.getElementById("sellLocation").value.trim();
-
-      closeSell();
-      sellForm.reset();
-      showToast(
-        `Listing preview ready: ${qty}x ${title} at ${formatGHS(price)} (${method}, ${location}).`
-      );
     });
 
     // Initial Page Render
