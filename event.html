@@ -856,14 +856,14 @@
       <div class="safe-handover-text">
         <h3>Safe Physical Handover Guarantee</h3>
         <p>
-          Your GHS payment is held safely by TickitPlug until you meet the seller at the agreed Public Meetup spot or Venue Gate, inspect the physical ticket in person, and confirm receipt in your booking.
+          Your GHS payment is held safely by TickitPlug until you meet the seller at the agreed Public Meetup spot or Venue Gate, inspect the ticket in person, and confirm receipt in your booking.
         </p>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    &copy; 2026 TickitPlug &bull; Fan-to-Fan Physical Ticket Resale in Ghana
+    &copy; 2026 TickitPlug &bull; Fan-to-Fan Ticket Resale in Ghana
   </footer>
 
   <!-- Confirmation Toast -->
@@ -1301,35 +1301,35 @@
       eventSummaryEl.innerHTML = `
         <div class="summary-banner" style="background: ${activeEvent.gradient};">
           <div class="summary-banner-left">
-            <span class="banner-pill">${activeEvent.passDetails}</span>
+            <span class="banner-pill">${escapeHTML(activeEvent.passDetails)}</span>
           </div>
-          <span class="banner-category">${activeEvent.category}</span>
+          <span class="banner-category">${escapeHTML(activeEvent.category)}</span>
         </div>
         <div class="summary-body">
-          <h1 class="event-title">${activeEvent.name}</h1>
+          <h1 class="event-title">${escapeHTML(activeEvent.name)}</h1>
           <div class="summary-grid">
             <div class="meta-box">
               <span class="meta-label">Date &amp; Time</span>
-              <span class="meta-value">${activeEvent.dateTime}</span>
+              <span class="meta-value">${escapeHTML(activeEvent.dateTime)}</span>
             </div>
             <div class="meta-box">
               <span class="meta-label">Venue in Ghana</span>
-              <span class="meta-value">${activeEvent.venue}</span>
+              <span class="meta-value">${escapeHTML(activeEvent.venue)}</span>
             </div>
             <div class="meta-box">
               <span class="meta-label">Ticket Details</span>
-              <span class="meta-value">${activeEvent.passDetails}</span>
+              <span class="meta-value">${escapeHTML(activeEvent.passDetails)}</span>
             </div>
             <div class="meta-box">
               <span class="meta-label">Price Cap Rule</span>
-              <span class="meta-value">${activeEvent.priceCapRule}</span>
+              <span class="meta-value">${escapeHTML(activeEvent.priceCapRule)}</span>
             </div>
           </div>
           <div class="summary-stats-row">
             <span class="stat-pill stat-pill-blue">${totalListings} fan listing${totalListings === 1 ? "" : "s"} available</span>
             <span class="stat-pill stat-pill-green">
               <span class="pill-dot"></span>
-              ${totalPasses} physical ticket${totalPasses === 1 ? "" : "s"} ready for handover
+              ${totalPasses} ticket${totalPasses === 1 ? "" : "s"} ready for handover
             </span>
           </div>
         </div>
