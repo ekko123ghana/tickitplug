@@ -974,6 +974,10 @@
     const confirmationActions = confirmationCard.querySelector(".confirmation-actions");
     const toastEl = document.getElementById("toast");
 
+    const userListingsStorageKey = "tickitplug_user_listings_v1";
+    let pendingListing = null;
+    let pendingListingSaved = false;
+
     let toastTimeout;
     function showToast(message) {
       toastEl.textContent = message;
@@ -982,6 +986,34 @@
       toastTimeout = setTimeout(() => {
         toastEl.classList.remove("show");
       }, 4200);
+    }
+
+    function savePendingListing() {
+      if (pendingListingSaved) return true;
+      if (!pendingListing) {
+        showToast("Your listing preview is unavailable. Please review your listing again.");
+        return false;
+      }
+
+      try {
+        const storedListings = localStorage.getItem(userListingsStorageKey);
+        const listings = storedListings === null ? [] : JSON.parse(storedListings);
+        if (!Array.isArray(listings)) {
+          throw new TypeError("Saved listings must be an array.");
+        }
+
+        listings.push({
+          ...pendingListing,
+          createdAt: new Date().toISOString()
+        });
+        localStorage.setItem(userListingsStorageKey, JSON.stringify(listings));
+        pendingListingSaved = true;
+        return true;
+      } catch (error) {
+        console.error("Unable to save the listing to localStorage.", error);
+        showToast("Your listing could not be saved. Check browser storage and try again.");
+        return false;
+      }
     }
 
     function restoreConfirmationPreview() {
@@ -999,6 +1031,8 @@
       });
 
       confirmationActions.querySelector("#confirmPublishBtn").addEventListener("click", () => {
+        if (!savePendingListing()) return;
+
         confirmationHeading.textContent = "Listing Published!";
         confirmationSubtitle.textContent = "Your physical ticket listing is now live for Ghanaian fans.";
         confirmationActions.innerHTML = '<a href="index.html" class="btn btn-primary" style="text-decoration: none;">Browse All Events</a>';
@@ -1245,14 +1279,17 @@
       }
 
       const selectedVal = selectedEventId;
+      const isNewEvent = selectedVal === "new";
       let resolvedEventName = "";
       let resolvedDateTime = "";
       let resolvedVenue = "";
       let resolvedGatePrice = null;
+      let resolvedRegularGateGHS = null;
+      let resolvedVipGateGHS = null;
 
       if (!selectedVal) {
         flagError(eventSearchInput, eventError, "Please select an event or add a new event.");
-      } else if (selectedVal === "new") {
+      } else if (isNewEvent) {
         const evName = newEventName.value.trim();
         const evDate = newEventDate.value.trim();
         const evVenue = newEventVenue.value.trim();
@@ -1267,12 +1304,16 @@
         resolvedDateTime = evDate;
         resolvedVenue = evVenue;
         resolvedGatePrice = evGate;
+        resolvedRegularGateGHS = evGate;
+        resolvedVipGateGHS = evGate;
       } else {
         const ev = sampleEvents.find((item) => String(item.id) === selectedVal);
         if (ev) {
           resolvedEventName = ev.name;
           resolvedDateTime = ev.dateTime;
           resolvedVenue = ev.venue;
+          resolvedRegularGateGHS = ev.regularGateGHS;
+          resolvedVipGateGHS = ev.vipGateGHS;
           resolvedGatePrice = ticketTier.value === "VIP Ticket" ? ev.vipGateGHS : ev.regularGateGHS;
         }
       }
@@ -1309,6 +1350,26 @@
       const perTicketFee = Math.round(priceVal * 0.1 * 100) / 100;
       const perTicketPayout = Math.round((priceVal - perTicketFee) * 100) / 100;
       const totalPayout = Math.round(perTicketPayout * qtyVal * 100) / 100;
+
+      pendingListing = {
+        eventId: isNewEvent ? null : Number(selectedVal),
+        isNewEvent,
+        eventName: resolvedEventName,
+        dateTime: resolvedDateTime,
+        venue: resolvedVenue,
+        regularGateGHS: resolvedRegularGateGHS,
+        vipGateGHS: resolvedVipGateGHS,
+        ticketTier: ticketTier.value,
+        qty: qtyVal,
+        priceGHS: priceVal,
+        gateGHS: resolvedGatePrice,
+        handoverMethod,
+        location: locationVal,
+        seller: "You",
+        rating: "5.0",
+        swapsCompleted: 0
+      };
+      pendingListingSaved = false;
 
       confirmationSummaryList.innerHTML = `
         <div class="summary-item">
