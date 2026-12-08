@@ -1157,15 +1157,49 @@
       })[character]);
     }
 
-    // Read ?id= from URL if navigated from index.html, defaulting cleanly to the first event
-    function getSelectedEvent() {
-      const params = new URLSearchParams(window.location.search);
-      const idParam = Number(params.get("id"));
-      const found = eventsCatalog.find((ev) => ev.id === idParam);
-      return found || eventsCatalog[0];
+    function normalizeEventText(value) {
+      return typeof value === "string" ? value.trim().toLowerCase() : "";
     }
 
-    const activeEvent = getSelectedEvent();
+    function getCustomEventId(name, venue) {
+      return `custom:${encodeURIComponent(normalizeEventText(name))}:${encodeURIComponent(normalizeEventText(venue))}`;
+    }
+
+    // Read ?id= from URL if navigated from index.html, defaulting cleanly to the first event
+    function getSelectedEvent(savedListings) {
+      const params = new URLSearchParams(window.location.search);
+      const idParam = params.get("id");
+      const found = eventsCatalog.find((ev) => String(ev.id) === idParam);
+      if (found) return found;
+
+      const customListings = savedListings.filter((listing) =>
+        isValidSavedListing(listing) &&
+        listing.isNewEvent === true &&
+        getCustomEventId(listing.eventName, listing.venue) === idParam &&
+        Number.isFinite(Number(listing.regularGateGHS)) &&
+        Number(listing.regularGateGHS) > 0 &&
+        Number.isFinite(Number(listing.vipGateGHS)) &&
+        Number(listing.vipGateGHS) > 0
+      );
+      if (customListings.length === 0) return eventsCatalog[0];
+
+      const firstListing = customListings[0];
+      const regularGateGHS = Number(firstListing.regularGateGHS);
+      const vipGateGHS = Number(firstListing.vipGateGHS);
+      return {
+        id: idParam,
+        name: firstListing.eventName,
+        category: "Fan Event",
+        dateTime: firstListing.dateTime,
+        venue: firstListing.venue,
+        passDetails: "Regular Ticket & VIP Ticket",
+        gatePriceGHS: regularGateGHS,
+        priceCapRule: `At or below original gate price (${formatGHS(regularGateGHS)} Regular, ${formatGHS(vipGateGHS)} VIP)`,
+        gradient: "linear-gradient(135deg, #0f766e, #00a3ff)",
+        listings: []
+      };
+    }
+
     let currentHandoverFilter = "All";
 
     const eventSummaryEl = document.getElementById("eventSummary");
@@ -1186,27 +1220,51 @@
       }, 3600);
     }
 
-    function getSavedListingsForEvent(event) {
-      let savedListings;
+    function readSavedListings() {
       try {
         const storedListings = localStorage.getItem("tickitplug_user_listings_v1");
-        savedListings = storedListings === null ? [] : JSON.parse(storedListings);
+        const savedListings = storedListings === null ? [] : JSON.parse(storedListings);
         if (!Array.isArray(savedListings)) {
           throw new TypeError("Saved listings must be an array.");
         }
+        return savedListings;
       } catch (error) {
         console.error("Unable to read saved listings from localStorage.", error);
         showToast("Saved listings could not be loaded from this browser.");
         return [];
       }
+    }
 
+    const savedUserListings = readSavedListings();
+    const activeEvent = getSelectedEvent(savedUserListings);
+
+    function isValidSavedListing(listing) {
+      if (!listing || typeof listing !== "object") return false;
+      const qty = Number(listing.qty);
+      const priceGHS = Number(listing.priceGHS);
+      const gateGHS = Number(listing.gateGHS);
+      return (
+        typeof listing.eventName === "string" &&
+        typeof listing.venue === "string" &&
+        typeof listing.ticketTier === "string" &&
+        typeof listing.location === "string" &&
+        (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
+        Number.isInteger(qty) &&
+        qty > 0 &&
+        Number.isFinite(priceGHS) &&
+        priceGHS > 0 &&
+        Number.isFinite(gateGHS) &&
+        gateGHS > 0
+      );
+    }
+
+    function getSavedListingsForEvent(event) {
       const eventName = event.name.trim().toLowerCase();
       const venue = event.venue.trim().toLowerCase();
 
-      return savedListings
+      return savedUserListings
         .filter((listing) => {
-          if (!listing || typeof listing !== "object") return false;
-
+          if (!isValidSavedListing(listing)) return false;
           const eventIdMatches =
             listing.eventId !== null &&
             listing.eventId !== undefined &&
@@ -1216,20 +1274,7 @@
             typeof listing.venue === "string" &&
             listing.eventName.trim().toLowerCase() === eventName &&
             listing.venue.trim().toLowerCase() === venue;
-          const qty = Number(listing.qty);
-          const priceGHS = Number(listing.priceGHS);
-          const gateGHS = Number(listing.gateGHS);
-
-          return (
-            (eventIdMatches || eventDetailsMatch) &&
-            typeof listing.ticketTier === "string" &&
-            typeof listing.location === "string" &&
-            (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
-            Number.isFinite(qty) &&
-            qty > 0 &&
-            Number.isFinite(priceGHS) &&
-            Number.isFinite(gateGHS)
-          );
+          return eventIdMatches || eventDetailsMatch;
         })
         .map((listing) => ({
           passTitle: listing.ticketTier,
