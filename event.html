@@ -1147,6 +1147,16 @@
       return "GHS " + Number(amount).toLocaleString("en-US");
     }
 
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, (character) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;"
+      })[character]);
+    }
+
     // Read ?id= from URL if navigated from index.html, defaulting cleanly to the first event
     function getSelectedEvent() {
       const params = new URLSearchParams(window.location.search);
@@ -1176,9 +1186,71 @@
       }, 3600);
     }
 
+    function getSavedListingsForEvent(event) {
+      let savedListings;
+      try {
+        const storedListings = localStorage.getItem("tickitplug_user_listings_v1");
+        savedListings = storedListings === null ? [] : JSON.parse(storedListings);
+        if (!Array.isArray(savedListings)) {
+          throw new TypeError("Saved listings must be an array.");
+        }
+      } catch (error) {
+        console.error("Unable to read saved listings from localStorage.", error);
+        showToast("Saved listings could not be loaded from this browser.");
+        return [];
+      }
+
+      const eventName = event.name.trim().toLowerCase();
+      const venue = event.venue.trim().toLowerCase();
+
+      return savedListings
+        .filter((listing) => {
+          if (!listing || typeof listing !== "object") return false;
+
+          const eventIdMatches =
+            listing.eventId !== null &&
+            listing.eventId !== undefined &&
+            String(listing.eventId) === String(event.id);
+          const eventDetailsMatch =
+            typeof listing.eventName === "string" &&
+            typeof listing.venue === "string" &&
+            listing.eventName.trim().toLowerCase() === eventName &&
+            listing.venue.trim().toLowerCase() === venue;
+          const qty = Number(listing.qty);
+          const priceGHS = Number(listing.priceGHS);
+          const gateGHS = Number(listing.gateGHS);
+
+          return (
+            (eventIdMatches || eventDetailsMatch) &&
+            typeof listing.ticketTier === "string" &&
+            typeof listing.location === "string" &&
+            (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
+            Number.isFinite(qty) &&
+            qty > 0 &&
+            Number.isFinite(priceGHS) &&
+            Number.isFinite(gateGHS)
+          );
+        })
+        .map((listing) => ({
+          passTitle: listing.ticketTier,
+          qty: Number(listing.qty),
+          seller: typeof listing.seller === "string" ? listing.seller : "You",
+          rating: typeof listing.rating === "string" ? listing.rating : "5.0",
+          swapsCompleted: Number.isFinite(Number(listing.swapsCompleted))
+            ? Number(listing.swapsCompleted)
+            : 0,
+          handoverMethod: listing.handoverMethod,
+          location: listing.location,
+          priceGHS: Number(listing.priceGHS),
+          gateGHS: Number(listing.gateGHS)
+        }));
+    }
+
+    const activeEventListings = activeEvent.listings.concat(getSavedListingsForEvent(activeEvent));
+
     function renderEventSummary() {
-      const totalListings = activeEvent.listings.length;
-      const totalPasses = activeEvent.listings.reduce((sum, item) => sum + item.qty, 0);
+      const totalListings = activeEventListings.length;
+      const totalPasses = activeEventListings.reduce((sum, item) => sum + item.qty, 0);
       document.title = `${activeEvent.name} | TickitPlug Ghana`;
 
       eventSummaryEl.innerHTML = `
@@ -1220,7 +1292,7 @@
     }
 
     function renderListings() {
-      const filtered = activeEvent.listings.filter((item) => {
+      const filtered = activeEventListings.filter((item) => {
         if (currentHandoverFilter === "All") return true;
         return item.handoverMethod === currentHandoverFilter;
       });
@@ -1254,18 +1326,18 @@
         card.innerHTML = `
           <div class="listing-main">
             <div class="listing-top-row">
-              <h3 class="listing-title">${listing.passTitle}</h3>
+              <h3 class="listing-title">${escapeHTML(listing.passTitle)}</h3>
               <span class="qty-badge">${listing.qty} available</span>
             </div>
             <div class="seller-row">
-              <span class="seller-avatar" aria-hidden="true">${sellerInitial}</span>
-              <span class="seller-name">${listing.seller}</span>
-              <span>${listing.rating} &#9733;</span>
+              <span class="seller-avatar" aria-hidden="true">${escapeHTML(sellerInitial)}</span>
+              <span class="seller-name">${escapeHTML(listing.seller)}</span>
+              <span>${escapeHTML(listing.rating)} &#9733;</span>
               <span>&bull; ${listing.swapsCompleted} completed swaps</span>
             </div>
             <div class="handover-row">
-              <span class="handover-badge ${handoverBadgeClass}">${listing.handoverMethod}</span>
-              <span class="handover-location">${listing.location}</span>
+              <span class="handover-badge ${handoverBadgeClass}">${escapeHTML(listing.handoverMethod)}</span>
+              <span class="handover-location">${escapeHTML(listing.location)}</span>
             </div>
           </div>
 
