@@ -997,6 +997,7 @@
       <div class="trust-pills">
         <span class="pill"><span class="pill-dot"></span> At or Below Gate Price</span>
         <span class="pill"><span class="pill-dot"></span> Held Until Handover</span>
+        <span class="pill"><span class="pill-dot"></span> 0% Buyer Fee</span>
         <span class="pill"><span class="pill-dot"></span> Physical Wristbands &amp; Tickets</span>
       </div>
 
@@ -1035,7 +1036,7 @@
     <article class="guide-card">
       <div class="guide-card-header">
         <h2>For Sellers</h2>
-        <span class="guide-badge">0% seller fee</span>
+        <span class="guide-badge">10% seller fee</span>
       </div>
       <div class="guide-steps">
         <div class="guide-step">
@@ -1120,70 +1121,6 @@
     &copy; 2026 TickitPlug &bull; Fan-to-Fan Physical Ticket &amp; Wristband Resale Marketplace in Ghana
   </footer>
 
-  <!-- Event Detail Modal -->
-  <div id="detailModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
-    <div class="modal">
-      <div class="modal-header">
-        <div>
-          <h2 id="detailModalTitle" class="modal-title"></h2>
-          <p id="detailModalSubtitle" class="modal-subtitle"></p>
-        </div>
-        <button type="button" class="modal-close" id="closeDetailModal" aria-label="Close modal">&times;</button>
-      </div>
-      <div class="modal-body" id="detailModalBody"></div>
-    </div>
-  </div>
-
-  <!-- Sell a Ticket Modal -->
-  <div id="sellModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sellModalTitle">
-    <div class="modal">
-      <div class="modal-header">
-        <div>
-          <h2 id="sellModalTitle" class="modal-title">Resell Your Spare Ticket or Wristband</h2>
-          <p class="modal-subtitle">List at or below original gate price. Held safely until handover</p>
-        </div>
-        <button type="button" class="modal-close" id="closeSellModal" aria-label="Close modal">&times;</button>
-      </div>
-      <div class="modal-body">
-        <form id="sellForm">
-          <div class="form-group">
-            <label for="sellEventName">Event Name</label>
-            <input type="text" id="sellEventName" class="form-control" placeholder="e.g., Afro Future Festival" required />
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="sellItemType">Pass Type</label>
-              <select id="sellItemType" class="form-control">
-                <option value="Wristband">Wristband</option>
-                <option value="Physical Ticket">Physical Ticket</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="sellQty">Quantity</label>
-              <input type="number" id="sellQty" class="form-control" min="1" max="10" value="1" required />
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="sellPrice">Resale Price (GHS)</label>
-              <input type="number" id="sellPrice" class="form-control" min="20" step="10" placeholder="350" required />
-            </div>
-            <div class="form-group">
-              <label for="sellLocation">Handover / Gate Spot</label>
-              <input type="text" id="sellLocation" class="form-control" placeholder="e.g., Osu / Venue Gate" required />
-            </div>
-          </div>
-          <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 6px;">
-            Post Fan Listing Preview
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast -->
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
   <script>
     // Sample Ghanaian fan-to-fan resale events & second-hand physical passes
     const eventsData = [
@@ -1202,7 +1139,7 @@
         isDiscount: true,
         gradient: "linear-gradient(135deg, #0f766e, #00a3ff)",
         listings: [
-          { seller: "Kwame A.", rating: "4.9", item: "GA Day 1 RFID Wristband (Unregistered)", qty: 2, meetup: "East Legon / A&C Mall", priceGHS: 420, gateGHS: 500 },
+          { seller: "Kwame A.", rating: "4.9", item: "General Wristband", qty: 2, meetup: "East Legon / A&C Mall", priceGHS: 420, gateGHS: 500 },
           { seller: "Ama B.", rating: "5.0", item: "2-Day Weekend Wristband", qty: 1, meetup: "El Wak Gate / Osu", priceGHS: 800, gateGHS: 900 }
         ]
       },
@@ -1314,28 +1251,6 @@
     const resultsCount = document.getElementById("resultsCount");
     const emptyState = document.getElementById("emptyState");
 
-    const detailModalBackdrop = document.getElementById("detailModalBackdrop");
-    const detailModalTitle = document.getElementById("detailModalTitle");
-    const detailModalSubtitle = document.getElementById("detailModalSubtitle");
-    const detailModalBody = document.getElementById("detailModalBody");
-    const closeDetailModal = document.getElementById("closeDetailModal");
-
-    const sellTicketBtn = document.getElementById("sellTicketBtn");
-    const sellModalBackdrop = document.getElementById("sellModalBackdrop");
-    const closeSellModal = document.getElementById("closeSellModal");
-    const sellForm = document.getElementById("sellForm");
-    const toastEl = document.getElementById("toast");
-
-    let toastTimeout;
-    function showToast(message) {
-      toastEl.textContent = message;
-      toastEl.classList.add("show");
-      clearTimeout(toastTimeout);
-      toastTimeout = setTimeout(() => {
-        toastEl.classList.remove("show");
-      }, 3400);
-    }
-
     // Render Event Cards
     function renderEvents(list) {
       eventsGrid.innerHTML = "";
@@ -1440,116 +1355,6 @@
       searchInput.value = "";
       filterEvents();
       searchInput.focus();
-    });
-
-    // Event Detail View Modal
-    function openEventDetail(event) {
-      detailModalTitle.textContent = event.name;
-      detailModalSubtitle.textContent = `${event.fanListingsCount} fan listings • ${event.ticketsAvailable} passes available (${event.dealBadge})`;
-
-      const listingsHTML = event.listings
-        .map((listing) => {
-          const isBelowGate = listing.priceGHS < listing.gateGHS;
-          const gateNote = isBelowGate
-            ? `${Math.round(((listing.gateGHS - listing.priceGHS) / listing.gateGHS) * 100)}% below ${formatGHS(listing.gateGHS)} gate`
-            : `At ${formatGHS(listing.gateGHS)} gate price`;
-
-          return `
-            <div class="listing-item">
-              <div class="listing-info">
-                <h4>${listing.item}</h4>
-                <div class="listing-sub">
-                  Fan seller: ${listing.seller} (${listing.rating}&#9733;) &bull; Qty: ${listing.qty}
-                </div>
-                <div class="listing-sub">Handover spot: ${listing.meetup}</div>
-              </div>
-              <div class="listing-action">
-                <span class="listing-price">${formatGHS(listing.priceGHS)}</span>
-                <span class="listing-gate">${gateNote}</span>
-                <button type="button" class="btn btn-success reserve-btn" data-item="${listing.item}" data-price="${formatGHS(listing.priceGHS)}">
-                  Buy Pass
-                </button>
-              </div>
-            </div>
-          `;
-        })
-        .join("");
-
-      detailModalBody.innerHTML = `
-        <div class="detail-meta">
-          <div class="detail-meta-row">
-            <span class="detail-meta-label">Date &amp; Time</span>
-            <span class="detail-meta-value">${event.date}</span>
-          </div>
-          <div class="detail-meta-row">
-            <span class="detail-meta-label">Venue</span>
-            <span class="detail-meta-value">${event.venue}</span>
-          </div>
-          <div class="detail-meta-row">
-            <span class="detail-meta-label">Pass Type</span>
-            <span class="detail-meta-value">${event.passType}</span>
-          </div>
-          <div class="detail-meta-row">
-            <span class="detail-meta-label">Price Cap</span>
-            <span class="detail-meta-value">At or below ${formatGHS(event.gatePriceGHS)} gate price</span>
-          </div>
-        </div>
-
-        <div class="listings-heading">
-          <span>Fan-to-Fan Listings</span>
-          <span style="font-size: 0.78rem; color: var(--text-muted); font-weight: 500;">Showing featured fans</span>
-        </div>
-        ${listingsHTML}
-
-        <div class="notice-box">
-          <strong>Safe Handover Protection:</strong> Your GHS payment stays held by TickitPlug until you inspect the physical wristband or ticket in person or at the venue gate and confirm receipt.
-        </div>
-      `;
-
-      detailModalBody.querySelectorAll(".reserve-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const item = btn.getAttribute("data-item");
-          const price = btn.getAttribute("data-price");
-          closeModal(detailModalBackdrop);
-          showToast(`Payment preview: "${item}" (${price}) held safely pending physical handover`);
-        });
-      });
-
-      detailModalBackdrop.classList.add("open");
-    }
-
-    function closeModal(backdrop) {
-      backdrop.classList.remove("open");
-    }
-
-    closeDetailModal.addEventListener("click", () => closeModal(detailModalBackdrop));
-    detailModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === detailModalBackdrop) closeModal(detailModalBackdrop);
-    });
-
-    closeSellModal.addEventListener("click", () => closeModal(sellModalBackdrop));
-    sellModalBackdrop.addEventListener("click", (e) => {
-      if (e.target === sellModalBackdrop) closeModal(sellModalBackdrop);
-    });
-
-    sellForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const eventName = document.getElementById("sellEventName").value.trim();
-      const itemType = document.getElementById("sellItemType").value;
-      const qty = document.getElementById("sellQty").value;
-      const price = document.getElementById("sellPrice").value;
-
-      closeModal(sellModalBackdrop);
-      sellForm.reset();
-      showToast(`Fan listing preview: ${qty}x ${itemType} for ${eventName} at ${formatGHS(price)}`);
-    });
-
-    // Close modals with Escape key
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        closeModal(detailModalBackdrop);
-        closeModal(sellModalBackdrop);
-      }
     });
 
     // Initial render
