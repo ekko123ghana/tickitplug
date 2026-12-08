@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sell a Ticket | TickitPlug Ghana</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --text-main: #111827;
+      --text-muted: #5b6472;
+      --border: #e5e7eb;
+      --primary: #00a3ff;
+      --primary-hover: #008ce0;
+      --primary-soft: #e8f6ff;
+      --success: #00b67a;
+      --success-hover: #009e6a;
+      --success-soft: #e6f8f1;
+      --success-text: #047857;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.06);
+      --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.08);
+      --radius: 14px;
+      --max-width: 760px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-main);
+      font-weight: 800;
+      font-size: 1.18rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--primary), var(--success));
+      display: grid;
+      place-items: center;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+    }
+
+    .back-link:hover {
+      color: var(--primary-hover);
+      border-color: #cbd5e1;
+      background: #eef2f6;
+    }
+
+    @media (min-width: 640px) {
+      .header-inner {
+        padding: 14px 24px;
+      }
+    }
+
+    /* Main Container */
+    .main-container {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 20px 16px 56px;
+    }
+
+    @media (min-width: 640px) {
+      .main-container {
+        padding: 28px 24px 64px;
+      }
+    }
+
+    /* Main Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 20px 18px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-header h1 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 4px;
+    }
+
+    .card-header p {
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    .card-body {
+      padding: 20px 18px 24px;
+    }
+
+    @media (min-width: 640px) {
+      .card-header {
+        padding: 24px 26px 18px;
+      }
+      .card-header h1 {
+        font-size: 1.6rem;
+      }
+      .card-body {
+        padding: 24px 26px 28px;
+      }
+    }
+
+    /* Form Controls */
+    .form-section {
+      margin-bottom: 18px;
+    }
+
+    .event-search-wrap {
+      position: relative;
+    }
+
+    .event-dropdown-list {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      display: none;
+      max-height: 260px;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow-md);
+      margin-top: 4px;
+    }
+
+    .event-dropdown-list.visible {
+      display: block;
+    }
+
+    .event-dropdown-option {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-main);
+      padding: 10px 13px;
+      text-align: left;
+      font-family: inherit;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    .event-dropdown-option:last-child {
+      border-bottom: none;
+      color: var(--primary-hover);
+      font-weight: 700;
+    }
+
+    .event-dropdown-option:hover,
+    .event-dropdown-option:focus {
+      background: var(--primary-soft);
+      outline: none;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    @media (min-width: 560px) {
+      .form-row {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 6px;
+    }
+
+    .form-control {
+      width: 100%;
+      padding: 11px 13px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      color: var(--text-main);
+      background: var(--surface);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .form-control:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(0, 163, 255, 0.15);
+    }
+
+    .form-control.invalid {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .form-control.invalid:focus {
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+    }
+
+    .helper-text {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 5px;
+    }
+
+    .error-text {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--danger);
+      margin-top: 6px;
+      display: none;
+    }
+
+    .error-text.visible {
+      display: block;
+    }
+
+    /* New Event Sub-panel */
+    .new-event-panel {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+      display: none;
+    }
+
+    .new-event-panel.visible {
+      display: block;
+    }
+
+    .new-event-title {
+      font-size: 0.84rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--primary-hover);
+      margin-bottom: 12px;
+    }
+
+    /* Selected Event Info Strip */
+    .event-preview-strip {
+      background: var(--primary-soft);
+      border: 1px solid #ccebff;
+      border-radius: 10px;
+      padding: 10px 13px;
+      font-size: 0.84rem;
+      color: #075985;
+      margin-top: 8px;
+      display: none;
+    }
+
+    .event-preview-strip.visible {
+      display: block;
+    }
+
+    /* Segmented Handover Options */
+    .handover-options {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    @media (min-width: 480px) {
+      .handover-options {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .radio-card {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      cursor: pointer;
+      background: var(--surface);
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+
+    .radio-card:hover {
+      border-color: #cbd5e1;
+    }
+
+    .radio-card input[type="radio"] {
+      margin-top: 3px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .radio-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .radio-card-title {
+      display: block;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .radio-card-desc {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    /* Live Payout Breakdown Box */
+    .payout-box {
+      background: var(--success-soft);
+      border: 2px solid var(--success);
+      border-radius: 12px;
+      padding: 15px 16px;
+      margin-bottom: 20px;
+    }
+
+    .payout-box-title {
+      font-size: 0.8rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--success-text);
+      margin-bottom: 10px;
+    }
+
+    .payout-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.92rem;
+      padding: 5px 0;
+    }
+
+    .payout-row-label {
+      color: var(--text-muted);
+    }
+
+    .payout-row-value {
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .payout-fee {
+      color: var(--text-muted);
+    }
+
+    .payout-divider {
+      border: none;
+      border-top: 1px solid #b7ebd6;
+      margin: 8px 0;
+    }
+
+    .payout-total-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 4px;
+    }
+
+    .payout-total-label {
+      font-size: 1.02rem;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .payout-total-value {
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: var(--success-text);
+    }
+
+    .payout-helper-note {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--success-text);
+      background: #ffffff;
+      border: 1px solid #b7ebd6;
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-top: 10px;
+    }
+
+    .payout-multi-note {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed #cbd5e1;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--success-text);
+      display: none;
+    }
+
+    .payout-multi-note.visible {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Safety Reminder Box */
+    .safety-note {
+      background: var(--success-soft);
+      border: 1px solid #b7ebd6;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      color: var(--success-text);
+      margin-bottom: 20px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .safety-note svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 999px;
+      border: none;
+      font-size: 0.96rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background-color 0.15s, transform 0.1s;
+    }
+
+    .btn:active {
+      transform: scale(0.99);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      width: 100%;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--bg);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #e9edf3;
+    }
+
+    /* Confirmation Preview Card */
+    .confirmation-card {
+      display: none;
+      background: var(--surface);
+      border: 2px solid var(--success);
+      border-radius: 16px;
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+
+    .confirmation-card.visible {
+      display: block;
+    }
+
+    .confirmation-banner {
+      background: var(--success-soft);
+      padding: 18px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid #b7ebd6;
+    }
+
+    .check-circle {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--success);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .confirmation-banner h2 {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--success-text);
+    }
+
+    .confirmation-banner p {
+      font-size: 0.85rem;
+      color: #065f46;
+    }
+
+    .confirmation-body {
+      padding: 20px;
+    }
+
+    .summary-list {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+
+    .summary-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 6px 0;
+      font-size: 0.9rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .summary-item:last-child {
+      border-bottom: none;
+    }
+
+    .summary-item-label {
+      color: var(--text-muted);
+    }
+
+    .summary-item-value {
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .confirmation-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    @media (min-width: 480px) {
+      .confirmation-actions {
+        flex-direction: row;
+      }
+      .confirmation-actions .btn {
+        flex: 1;
+      }
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #111827;
+      color: #ffffff;
+      padding: 12px 18px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 200;
+      text-align: center;
+      max-width: calc(100% - 32px);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 20px 16px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Header (no Fan Swap GH badge) -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="index.html" class="brand" aria-label="TickitPlug Home">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+            <path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>
+          </svg>
+        </span>
+        <span>TickitPlug</span>
+      </a>
+
+      <a href="index.html" class="back-link">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6"/>
+        </svg>
+        Back to Events
+      </a>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- Sell a Ticket Form Card -->
+    <section id="sellFormCard" class="card" aria-labelledby="sellCardHeading">
+      <div class="card-header">
+        <h1 id="sellCardHeading">Sell a Ticket</h1>
+        <p>List your spare physical ticket or wristband in Ghana at or below the original gate price.</p>
+      </div>
+
+      <div class="card-body">
+        <form id="sellTicketForm" novalidate>
+          <!-- Event Dropdown -->
+          <div class="form-section">
+            <label for="eventSearchInput" class="form-label">Select Event</label>
+            <div class="event-search-wrap">
+              <input
+                type="search"
+                id="eventSearchInput"
+                class="form-control"
+                placeholder="Search or select a Ghanaian event..."
+                autocomplete="off"
+              />
+              <div id="eventDropdownList" class="event-dropdown-list" role="listbox"></div>
+            </div>
+            <div id="eventPreviewStrip" class="event-preview-strip"></div>
+            <div id="eventError" class="error-text">Please select an event or add a new event.</div>
+          </div>
+
+          <!-- New Event Fields (shown when "+ Add a New Event" is selected) -->
+          <div id="newEventPanel" class="new-event-panel" aria-live="polite">
+            <div class="new-event-title">New Event Details</div>
+            <div class="form-section">
+              <label for="newEventName" class="form-label">Event Name</label>
+              <input type="text" id="newEventName" class="form-control" placeholder="e.g., Detty December Block Party" />
+              <div id="newEventNameError" class="error-text">Enter the event name.</div>
+            </div>
+            <div class="form-row form-section">
+              <div>
+                <label for="newEventDate" class="form-label">Date &amp; Time</label>
+                <input type="text" id="newEventDate" class="form-control" placeholder="e.g., Sat, Dec 26, 2026 at 7:00 PM" />
+                <div id="newEventDateError" class="error-text">Enter the event date and time.</div>
+              </div>
+              <div>
+                <label for="newEventVenue" class="form-label">Venue in Ghana</label>
+                <input type="text" id="newEventVenue" class="form-control" placeholder="e.g., El Wak Stadium, Accra" />
+                <div id="newEventVenueError" class="error-text">Enter the venue in Ghana.</div>
+              </div>
+            </div>
+            <div class="form-section" style="margin-bottom: 0;">
+              <label for="newEventGatePrice" class="form-label">Original Gate Price (GHS)</label>
+              <input type="number" id="newEventGatePrice" class="form-control" min="1" step="1" placeholder="e.g., 350" />
+              <div id="newEventGateError" class="error-text">Enter a valid original gate price in GHS.</div>
+            </div>
+          </div>
+
+          <!-- Ticket Tier & Quantity -->
+          <div class="form-row form-section">
+            <div>
+              <label for="ticketTier" class="form-label">Ticket Tier</label>
+              <select id="ticketTier" class="form-control" required>
+                <option value="Regular Ticket">Regular Ticket</option>
+                <option value="VIP Ticket">VIP Ticket</option>
+              </select>
+            </div>
+            <div>
+              <label for="ticketQty" class="form-label">Quantity (1 to 10)</label>
+              <input type="number" id="ticketQty" class="form-control" min="1" max="10" value="1" required />
+              <div id="qtyError" class="error-text">Quantity must be between 1 and 10.</div>
+            </div>
+          </div>
+
+          <!-- Asking Price in GHS -->
+          <div class="form-section">
+            <label for="askingPrice" class="form-label">Asking Price per Ticket (GHS)</label>
+            <input type="number" id="askingPrice" class="form-control" min="1" step="1" placeholder="Enter your asking price in GHS" required />
+            <div id="gateCapHint" class="helper-text">Select an event to see the original gate price cap in GHS.</div>
+            <div id="priceError" class="error-text"></div>
+          </div>
+
+          <!-- Live Payout Breakdown -->
+          <div class="payout-box" aria-live="polite">
+            <div class="payout-box-title">Live Payout Breakdown (Per Ticket)</div>
+            <div class="payout-row">
+              <span class="payout-row-label">Buyer Pays</span>
+              <span id="buyerPaysDisplay" class="payout-row-value">0 GHS (0% buyer fee)</span>
+            </div>
+            <div class="payout-row">
+              <span class="payout-row-label">TickitPlug Fee (10%)</span>
+              <span id="platformFeeDisplay" class="payout-row-value payout-fee">-0 GHS</span>
+            </div>
+            <hr class="payout-divider" />
+            <div class="payout-total-row">
+              <span class="payout-total-label">Your Payout (90%)</span>
+              <span id="sellerPayoutDisplay" class="payout-total-value">0 GHS</span>
+            </div>
+            <div class="payout-helper-note">
+              This is the exact amount you will receive after the ticket is handed over.
+            </div>
+            <div id="multiTicketTotal" class="payout-multi-note">
+              <span id="multiTicketLabel">Total payout for 1 ticket</span>
+              <span id="multiTicketValue">0 GHS</span>
+            </div>
+          </div>
+
+          <!-- Handover Option (Public Meetup or Venue Gate only) -->
+          <div class="form-section">
+            <span class="form-label">Handover Option</span>
+            <div class="handover-options" role="radiogroup" aria-label="Handover Option">
+              <label class="radio-card selected" id="optPublicMeetup">
+                <input type="radio" name="handoverOption" value="Public Meetup" checked />
+                <span>
+                  <span class="radio-card-title">Public Meetup</span>
+                  <span class="radio-card-desc">Meet at a busy mall, junction, or public landmark</span>
+                </span>
+              </label>
+              <label class="radio-card" id="optVenueGate">
+                <input type="radio" name="handoverOption" value="Venue Gate" />
+                <span>
+                  <span class="radio-card-title">Venue Gate</span>
+                  <span class="radio-card-desc">Hand over directly outside the event entrance</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Meetup or Gate Location -->
+          <div class="form-section">
+            <label for="handoverLocation" class="form-label">Meetup or Gate Location</label>
+            <input type="text" id="handoverLocation" class="form-control" placeholder="e.g., A&amp;C Mall, East Legon" required />
+            <div id="locationError" class="error-text">Please enter a clear meetup or venue gate location.</div>
+          </div>
+
+          <!-- Safe Handover Reminder -->
+          <div class="safety-note">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+            <span>
+              <strong>Safe Payment Protection:</strong> The buyer's GHS payment is held safely until physical handover and buyer confirmation at your chosen location.
+            </span>
+          </div>
+
+          <button type="submit" class="btn btn-primary">
+            Publish Ticket Listing
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Confirmation Preview Card -->
+    <section id="confirmationCard" class="confirmation-card" aria-live="polite">
+      <div class="confirmation-banner">
+        <div class="check-circle" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6 9 17l-5-5"/>
+          </svg>
+        </div>
+        <div>
+          <h2>Listing Published Preview</h2>
+          <p>Your physical ticket listing is ready for Ghanaian fans to book.</p>
+        </div>
+      </div>
+
+      <div class="confirmation-body">
+        <div id="confirmationSummaryList" class="summary-list"></div>
+
+        <div class="safety-note">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+          <span>
+            <strong>Reminder:</strong> Payment is held safely until physical handover and buyer confirmation. Always bring your physical ticket or wristband to the agreed spot and confirm receipt together in person.
+          </span>
+        </div>
+
+        <div class="confirmation-actions">
+          <button type="button" id="editListingBtn" class="btn btn-secondary">Edit Listing</button>
+          <a href="index.html" class="btn btn-primary" style="text-decoration: none;">Browse All Events</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    &copy; 2026 TickitPlug &bull; Peer-to-Peer Physical Ticket Resale Marketplace in Ghana
+  </footer>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const sampleEvents = [
+      {
+        id: 1,
+        name: "Afro Future Festival 2026",
+        dateTime: "Mon, Dec 28, 2026 at 2:00 PM",
+        venue: "El Wak Stadium, Accra",
+        regularGateGHS: 500,
+        vipGateGHS: 850
+      },
+      {
+        id: 2,
+        name: "Accra Food Fest",
+        dateTime: "Sat, Dec 19, 2026 at 11:00 AM",
+        venue: "Untamed Empire, Spintex, Accra",
+        regularGateGHS: 120,
+        vipGateGHS: 250
+      },
+      {
+        id: 3,
+        name: "Rapperholic Homecoming Concert",
+        dateTime: "Fri, Dec 25, 2026 at 8:00 PM",
+        venue: "Grand Arena, AICC, Accra",
+        regularGateGHS: 300,
+        vipGateGHS: 650
+      },
+      {
+        id: 4,
+        name: "Tidal Rave Beach Festival",
+        dateTime: "Sun, Dec 20, 2026 at 1:00 PM",
+        venue: "La Palm Royal Beach, Accra",
+        regularGateGHS: 280,
+        vipGateGHS: 550
+      },
+      {
+        id: 5,
+        name: "Bhim Concert Live in Accra",
+        dateTime: "Sat, Dec 26, 2026 at 7:30 PM",
+        venue: "Accra Sports Stadium, Accra",
+        regularGateGHS: 150,
+        vipGateGHS: 400
+      },
+      {
+        id: 6,
+        name: "Kumasi Highlife & Acoustic Night",
+        dateTime: "Sat, Jan 2, 2027 at 6:30 PM",
+        venue: "Rattray Park, Kumasi",
+        regularGateGHS: 100,
+        vipGateGHS: 220
+      }
+    ];
+
+    const sellFormCard = document.getElementById("sellFormCard");
+    const sellTicketForm = document.getElementById("sellTicketForm");
+    const eventSearchInput = document.getElementById("eventSearchInput");
+    const eventDropdownList = document.getElementById("eventDropdownList");
+    const eventPreviewStrip = document.getElementById("eventPreviewStrip");
+    const newEventPanel = document.getElementById("newEventPanel");
+
+    const newEventName = document.getElementById("newEventName");
+    const newEventDate = document.getElementById("newEventDate");
+    const newEventVenue = document.getElementById("newEventVenue");
+    const newEventGatePrice = document.getElementById("newEventGatePrice");
+
+    const ticketTier = document.getElementById("ticketTier");
+    const ticketQty = document.getElementById("ticketQty");
+    const askingPrice = document.getElementById("askingPrice");
+    const gateCapHint = document.getElementById("gateCapHint");
+
+    const buyerPaysDisplay = document.getElementById("buyerPaysDisplay");
+    const platformFeeDisplay = document.getElementById("platformFeeDisplay");
+    const sellerPayoutDisplay = document.getElementById("sellerPayoutDisplay");
+    const multiTicketTotal = document.getElementById("multiTicketTotal");
+    const multiTicketLabel = document.getElementById("multiTicketLabel");
+    const multiTicketValue = document.getElementById("multiTicketValue");
+
+    const handoverRadios = document.querySelectorAll('input[name="handoverOption"]');
+    const optPublicMeetup = document.getElementById("optPublicMeetup");
+    const optVenueGate = document.getElementById("optVenueGate");
+    const handoverLocation = document.getElementById("handoverLocation");
+
+    const eventError = document.getElementById("eventError");
+    const newEventNameError = document.getElementById("newEventNameError");
+    const newEventDateError = document.getElementById("newEventDateError");
+    const newEventVenueError = document.getElementById("newEventVenueError");
+    const newEventGateError = document.getElementById("newEventGateError");
+    const qtyError = document.getElementById("qtyError");
+    const priceError = document.getElementById("priceError");
+    const locationError = document.getElementById("locationError");
+
+    const confirmationCard = document.getElementById("confirmationCard");
+    const confirmationSummaryList = document.getElementById("confirmationSummaryList");
+    const editListingBtn = document.getElementById("editListingBtn");
+    const toastEl = document.getElementById("toast");
+
+    let toastTimeout;
+    function showToast(message) {
+      toastEl.textContent = message;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toastEl.classList.remove("show");
+      }, 4200);
+    }
+
+    function formatAmount(value) {
+      const rounded = Math.round(Number(value) * 100) / 100;
+      if (Number.isInteger(rounded)) {
+        return rounded.toLocaleString("en-US");
+      }
+      return rounded.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    let selectedEventId = "";
+
+    // Render the custom event dropdown
+    function renderEventDropdown() {
+      const query = eventSearchInput.value.trim().toLowerCase();
+      eventDropdownList.replaceChildren();
+
+      sampleEvents
+        .filter((ev) => ev.name.toLowerCase().includes(query))
+        .forEach((ev) => {
+          const option = document.createElement("button");
+          option.type = "button";
+          option.className = "event-dropdown-option";
+          option.setAttribute("role", "option");
+          option.textContent = ev.name;
+          option.dataset.eventId = String(ev.id);
+          option.addEventListener("click", () => selectEvent(ev));
+          eventDropdownList.appendChild(option);
+        });
+
+      const addOption = document.createElement("button");
+      addOption.type = "button";
+      addOption.className = "event-dropdown-option";
+      addOption.setAttribute("role", "option");
+      addOption.textContent = "+ Add a New Event";
+      addOption.addEventListener("click", selectNewEvent);
+      eventDropdownList.appendChild(addOption);
+
+      eventDropdownList.classList.add("visible");
+    }
+
+    function selectEvent(ev) {
+      selectedEventId = String(ev.id);
+      eventSearchInput.value = ev.name;
+      eventDropdownList.classList.remove("visible");
+      updateEventUI();
+    }
+
+    function selectNewEvent() {
+      selectedEventId = "new";
+      eventSearchInput.value = "";
+      eventDropdownList.classList.remove("visible");
+      updateEventUI();
+      newEventName.focus();
+    }
+
+    function closeEventDropdown() {
+      eventDropdownList.classList.remove("visible");
+    }
+
+    // Determine active original gate price cap in GHS
+    function getActiveGatePrice() {
+      if (!selectedEventId) return null;
+
+      if (selectedEventId === "new") {
+        const customGate = parseFloat(newEventGatePrice.value);
+        return !isNaN(customGate) && customGate > 0 ? customGate : null;
+      }
+
+      const ev = sampleEvents.find((item) => String(item.id) === selectedEventId);
+      if (!ev) return null;
+
+      return ticketTier.value === "VIP Ticket" ? ev.vipGateGHS : ev.regularGateGHS;
+    }
+
+    function updateEventUI() {
+      const isNew = selectedEventId === "new";
+
+      newEventPanel.classList.toggle("visible", isNew);
+      eventError.classList.remove("visible");
+      eventSearchInput.classList.remove("invalid");
+
+      if (!selectedEventId || isNew) {
+        eventPreviewStrip.classList.remove("visible");
+      } else {
+        const ev = sampleEvents.find((item) => String(item.id) === selectedEventId);
+        if (ev) {
+          eventPreviewStrip.textContent = `${ev.dateTime} | ${ev.venue}`;
+          eventPreviewStrip.classList.add("visible");
+        }
+      }
+
+      updateGateCapHint();
+      validateAskingPriceLive();
+      updatePayoutBreakdown();
+    }
+
+    function updateGateCapHint() {
+      const cap = getActiveGatePrice();
+      if (cap !== null) {
+        gateCapHint.textContent = `Original gate price cap (${ticketTier.value}): ${formatAmount(cap)} GHS. Asking price cannot exceed this amount.`;
+      } else if (selectedEventId === "new") {
+        gateCapHint.textContent = "Your asking price cannot be higher than the original gate price.";
+      } else {
+        gateCapHint.textContent = "Select an event to see the original gate price cap in GHS.";
+      }
+    }
+
+    // Live Payout Breakdown
+    function updatePayoutBreakdown() {
+      const rawPrice = parseFloat(askingPrice.value);
+      const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : 0;
+      const fee = Math.round(price * 0.1 * 100) / 100;
+      const payout = Math.round((price - fee) * 100) / 100;
+
+      buyerPaysDisplay.textContent = `${formatAmount(price)} GHS (0% buyer fee)`;
+      platformFeeDisplay.textContent = `-${formatAmount(fee)} GHS`;
+      sellerPayoutDisplay.textContent = `${formatAmount(payout)} GHS`;
+
+      const qty = parseInt(ticketQty.value, 10);
+      if (!isNaN(qty) && qty > 1 && qty <= 10 && price > 0) {
+        const totalPayout = Math.round(payout * qty * 100) / 100;
+        multiTicketLabel.textContent = `Total payout for ${qty} tickets`;
+        multiTicketValue.textContent = `${formatAmount(totalPayout)} GHS`;
+        multiTicketTotal.classList.add("visible");
+      } else {
+        multiTicketTotal.classList.remove("visible");
+      }
+    }
+
+    // Live price validation against original gate price
+    function validateAskingPriceLive() {
+      const rawVal = askingPrice.value.trim();
+      const cap = getActiveGatePrice();
+
+      if (rawVal === "") {
+        askingPrice.classList.remove("invalid");
+        priceError.classList.remove("visible");
+        return false;
+      }
+
+      const price = parseFloat(rawVal);
+      if (isNaN(price) || price <= 0) {
+        askingPrice.classList.add("invalid");
+        priceError.textContent = "Asking price must be greater than 0 GHS.";
+        priceError.classList.add("visible");
+        return false;
+      }
+
+      if (cap !== null && price > cap) {
+        askingPrice.classList.add("invalid");
+        priceError.textContent = `Price blocked: ${formatAmount(price)} GHS exceeds the original gate price of ${formatAmount(cap)} GHS.`;
+        priceError.classList.add("visible");
+        return false;
+      }
+
+      askingPrice.classList.remove("invalid");
+      priceError.classList.remove("visible");
+      return true;
+    }
+
+    // Handover option UI toggle
+    function updateHandoverUI() {
+      const selected = document.querySelector('input[name="handoverOption"]:checked').value;
+      optPublicMeetup.classList.toggle("selected", selected === "Public Meetup");
+      optVenueGate.classList.toggle("selected", selected === "Venue Gate");
+
+      if (selected === "Public Meetup") {
+        handoverLocation.placeholder = "e.g., A&C Mall, East Legon";
+      } else {
+        handoverLocation.placeholder = "e.g., El Wak Main Gate";
+      }
+    }
+
+    eventSearchInput.addEventListener("focus", renderEventDropdown);
+    eventSearchInput.addEventListener("input", () => {
+      selectedEventId = "";
+      newEventPanel.classList.remove("visible");
+      eventPreviewStrip.classList.remove("visible");
+      updateGateCapHint();
+      validateAskingPriceLive();
+      updatePayoutBreakdown();
+      renderEventDropdown();
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".event-search-wrap")) {
+        closeEventDropdown();
+      }
+    });
+    ticketTier.addEventListener("change", () => {
+      updateGateCapHint();
+      validateAskingPriceLive();
+    });
+    newEventGatePrice.addEventListener("input", () => {
+      newEventGatePrice.classList.remove("invalid");
+      newEventGateError.classList.remove("visible");
+      updateGateCapHint();
+      validateAskingPriceLive();
+    });
+
+    askingPrice.addEventListener("input", () => {
+      validateAskingPriceLive();
+      updatePayoutBreakdown();
+    });
+
+    ticketQty.addEventListener("input", () => {
+      qtyError.classList.remove("visible");
+      ticketQty.classList.remove("invalid");
+      updatePayoutBreakdown();
+    });
+
+    handoverRadios.forEach((radio) => {
+      radio.addEventListener("change", updateHandoverUI);
+    });
+
+    [newEventName, newEventDate, newEventVenue, handoverLocation].forEach((input) => {
+      input.addEventListener("input", () => {
+        input.classList.remove("invalid");
+        const errEl = input.parentElement.querySelector(".error-text");
+        if (errEl) errEl.classList.remove("visible");
+      });
+    });
+
+    // Form Submission & Validation
+    sellTicketForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      let isValid = true;
+      let firstInvalidEl = null;
+
+      function flagError(inputEl, errorEl, message) {
+        isValid = false;
+        inputEl.classList.add("invalid");
+        if (message) errorEl.textContent = message;
+        errorEl.classList.add("visible");
+        if (!firstInvalidEl) firstInvalidEl = inputEl;
+      }
+
+      const selectedVal = selectedEventId;
+      let resolvedEventName = "";
+      let resolvedDateTime = "";
+      let resolvedVenue = "";
+      let resolvedGatePrice = null;
+
+      if (!selectedVal) {
+        flagError(eventSearchInput, eventError, "Please select an event or add a new event.");
+      } else if (selectedVal === "new") {
+        const evName = newEventName.value.trim();
+        const evDate = newEventDate.value.trim();
+        const evVenue = newEventVenue.value.trim();
+        const evGate = parseFloat(newEventGatePrice.value);
+
+        if (!evName) flagError(newEventName, newEventNameError);
+        if (!evDate) flagError(newEventDate, newEventDateError);
+        if (!evVenue) flagError(newEventVenue, newEventVenueError);
+        if (isNaN(evGate) || evGate <= 0) flagError(newEventGatePrice, newEventGateError);
+
+        resolvedEventName = evName;
+        resolvedDateTime = evDate;
+        resolvedVenue = evVenue;
+        resolvedGatePrice = evGate;
+      } else {
+        const ev = sampleEvents.find((item) => String(item.id) === selectedVal);
+        if (ev) {
+          resolvedEventName = ev.name;
+          resolvedDateTime = ev.dateTime;
+          resolvedVenue = ev.venue;
+          resolvedGatePrice = ticketTier.value === "VIP Ticket" ? ev.vipGateGHS : ev.regularGateGHS;
+        }
+      }
+
+      const qtyVal = parseInt(ticketQty.value, 10);
+      if (isNaN(qtyVal) || qtyVal < 1 || qtyVal > 10) {
+        flagError(ticketQty, qtyError, "Quantity must be between 1 and 10.");
+      }
+
+      const priceRaw = askingPrice.value.trim();
+      const priceVal = parseFloat(priceRaw);
+      if (!priceRaw || isNaN(priceVal) || priceVal <= 0) {
+        flagError(askingPrice, priceError, "Enter a valid asking price in GHS.");
+      } else if (resolvedGatePrice && priceVal > resolvedGatePrice) {
+        flagError(
+          askingPrice,
+          priceError,
+          `Price blocked: ${formatAmount(priceVal)} GHS exceeds the original gate price of ${formatAmount(resolvedGatePrice)} GHS.`
+        );
+      }
+
+      const locationVal = handoverLocation.value.trim();
+      if (!locationVal) {
+        flagError(handoverLocation, locationError, "Please enter a clear meetup or venue gate location.");
+      }
+
+      if (!isValid) {
+        if (firstInvalidEl) firstInvalidEl.focus();
+        showToast("Please fix the highlighted fields before publishing.");
+        return;
+      }
+
+      const handoverMethod = document.querySelector('input[name="handoverOption"]:checked').value;
+      const perTicketFee = Math.round(priceVal * 0.1 * 100) / 100;
+      const perTicketPayout = Math.round((priceVal - perTicketFee) * 100) / 100;
+      const totalPayout = Math.round(perTicketPayout * qtyVal * 100) / 100;
+
+      confirmationSummaryList.innerHTML = `
+        <div class="summary-item">
+          <span class="summary-item-label">Event</span>
+          <span class="summary-item-value">${resolvedEventName}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Date &amp; Time</span>
+          <span class="summary-item-value">${resolvedDateTime}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Venue</span>
+          <span class="summary-item-value">${resolvedVenue}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Ticket Tier &amp; Quantity</span>
+          <span class="summary-item-value">${qtyVal}x ${ticketTier.value}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Buyer Pays (per ticket)</span>
+          <span class="summary-item-value">${formatAmount(priceVal)} GHS (Gate: ${formatAmount(resolvedGatePrice)} GHS)</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Your Payout (90%)</span>
+          <span class="summary-item-value" style="color: var(--success-text);">${formatAmount(perTicketPayout)} GHS per ticket (${formatAmount(totalPayout)} GHS total)</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Handover Method</span>
+          <span class="summary-item-value">${handoverMethod}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-item-label">Handover Location</span>
+          <span class="summary-item-value">${locationVal}</span>
+        </div>
+      `;
+
+      sellFormCard.style.display = "none";
+      confirmationCard.classList.add("visible");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      showToast("Listing preview published! Payment is held safely until physical handover and buyer confirmation.");
+    });
+
+    editListingBtn.addEventListener("click", () => {
+      confirmationCard.classList.remove("visible");
+      sellFormCard.style.display = "block";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    // Initialize
+    renderEventDropdown();
+    closeEventDropdown();
+    updateHandoverUI();
+    updatePayoutBreakdown();
+  </script>
+</body>
+</html>
