@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Request &amp; Handover | TickitPlug Ghana</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --text-main: #111827;
+      --text-muted: #5b6472;
+      --border: #e5e7eb;
+      --primary: #00a3ff;
+      --primary-hover: #008ce0;
+      --primary-soft: #e8f6ff;
+      --success: #00b67a;
+      --success-hover: #009e6a;
+      --success-soft: #e6f8f1;
+      --success-text: #047857;
+      --amber-soft: #fef3c7;
+      --amber-text: #92400e;
+      --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.06);
+      --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.08);
+      --radius: 14px;
+      --max-width: 760px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-main);
+      font-weight: 800;
+      font-size: 1.18rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--primary), var(--success));
+      display: grid;
+      place-items: center;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+    }
+
+    .back-link:hover {
+      color: var(--primary-hover);
+      border-color: #cbd5e1;
+      background: #eef2f6;
+    }
+
+    /* Main Container */
+    .main-container {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 20px 16px 56px;
+      display: grid;
+      gap: 18px;
+    }
+
+    @media (min-width: 640px) {
+      .header-inner {
+        padding: 14px 24px;
+      }
+      .main-container {
+        padding: 28px 24px 64px;
+      }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-header h1,
+    .card-header h2 {
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .card-body {
+      padding: 18px 20px 22px;
+    }
+
+    /* Status Badges */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+
+    .status-neutral {
+      background: var(--bg);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .status-held {
+      background: var(--success-soft);
+      color: var(--success-text);
+    }
+
+    .status-waiting {
+      background: var(--amber-soft);
+      color: var(--amber-text);
+    }
+
+    .status-ready {
+      background: var(--primary-soft);
+      color: var(--primary-hover);
+    }
+
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    /* Summary Rows */
+    .summary-list {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+
+    .summary-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 0;
+      font-size: 0.92rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .summary-item:last-child {
+      border-bottom: none;
+    }
+
+    .summary-label {
+      color: var(--text-muted);
+    }
+
+    .summary-value {
+      font-weight: 700;
+      text-align: right;
+    }
+
+    /* Timer Box */
+    .timer-box {
+      background: var(--amber-soft);
+      border: 1px solid #fde68a;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    @media (min-width: 560px) {
+      .timer-box {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+    }
+
+    .timer-copy strong {
+      display: block;
+      font-size: 0.96rem;
+      color: var(--amber-text);
+      margin-bottom: 2px;
+    }
+
+    .timer-copy span {
+      font-size: 0.84rem;
+      color: #78350f;
+    }
+
+    .timer-clock {
+      font-size: 1.55rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--amber-text);
+      background: #ffffff;
+      border: 1px solid #fcd34d;
+      padding: 8px 16px;
+      border-radius: 10px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .action-row {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* Locked / Unlocked Sections */
+    .locked-notice {
+      background: var(--bg);
+      border: 1px dashed #cbd5e1;
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .hidden-block {
+      display: none;
+    }
+
+    .pay-box {
+      background: var(--primary-soft);
+      border: 1px solid #ccebff;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pay-box strong {
+      font-size: 0.98rem;
+      color: var(--text-main);
+    }
+
+    .pay-box p {
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    .handover-banner {
+      background: var(--primary-soft);
+      border: 1px solid #ccebff;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .handover-method-tag {
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    /* Inline Release Confirmation */
+    .confirm-release-box {
+      background: #fff5f5;
+      border: 1px solid #fda4af;
+      border-left: 4px solid #e11d48;
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: grid;
+      gap: 10px;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    .confirm-release-box.hidden-block {
+      display: none;
+    }
+
+    .btn.hidden-block {
+      display: none;
+    }
+
+    .confirm-release-tag {
+      display: inline-flex;
+      width: fit-content;
+      align-items: center;
+      background: #ffe4e6;
+      color: #9f1239;
+      border: 1px solid #fda4af;
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+
+    .confirm-release-box strong.confirm-release-heading {
+      display: block;
+      font-size: 1rem;
+      line-height: 1.35;
+      font-weight: 800;
+      color: #0f172a;
+      margin: 6px 0 3px;
+    }
+
+    .confirm-release-checklist {
+      margin: 2px 0 0;
+      padding-left: 20px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      color: #1f2937;
+    }
+
+    .confirm-release-checklist li + li {
+      margin-top: 6px;
+    }
+
+    .confirm-release-checklist strong {
+      color: #1f2937;
+    }
+
+    .confirm-release-box .btn-secondary {
+      background: #ffffff;
+      color: #111827;
+      border: 1px solid #cbd5e1;
+    }
+
+    .confirm-release-box .btn-secondary:hover {
+      background: #f1f5f9;
+    }
+
+    .confirm-release-box .btn {
+      min-height: 40px;
+      padding: 9px 16px;
+      font-size: 0.94rem;
+    }
+
+    .confirm-release-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    /* Simple Chat Prototype */
+    .chat-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+
+    .chat-messages {
+      background: var(--bg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .chat-bubble {
+      max-width: 82%;
+      padding: 9px 13px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      line-height: 1.4;
+    }
+
+    .chat-seller {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      align-self: flex-start;
+    }
+
+    .chat-buyer {
+      background: var(--primary);
+      color: #ffffff;
+      align-self: flex-end;
+    }
+
+    .chat-meta {
+      display: block;
+      font-size: 0.72rem;
+      opacity: 0.75;
+      margin-top: 3px;
+    }
+
+    .chat-input-row {
+      display: flex;
+      gap: 8px;
+      padding: 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .chat-input {
+      flex: 1;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-family: inherit;
+    }
+
+    .chat-input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 999px;
+      border: none;
+      font-size: 0.94rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background-color 0.15s, transform 0.1s;
+      text-decoration: none;
+    }
+
+    .btn:active {
+      transform: scale(0.99);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-success {
+      background: var(--success);
+      color: #ffffff;
+      width: 100%;
+      padding: 13px 20px;
+      font-size: 1rem;
+    }
+
+    .btn-success:hover {
+      background: var(--success-hover);
+    }
+
+    .btn-success-inline {
+      background: var(--success);
+      color: #ffffff;
+    }
+
+    .btn-success-inline:hover {
+      background: var(--success-hover);
+    }
+
+    .btn-secondary {
+      background: var(--bg);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #e5e7eb;
+    }
+
+    /* Completed State */
+    .completed-card {
+      display: none;
+      background: var(--surface);
+      border: 2px solid var(--success);
+      border-radius: 16px;
+      padding: 28px 20px;
+      text-align: center;
+      box-shadow: var(--shadow-md);
+    }
+
+    .completed-card.visible {
+      display: block;
+    }
+
+    .check-circle {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--success);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      margin: 0 auto 14px;
+    }
+
+    .completed-card h2 {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: var(--success-text);
+      margin-bottom: 6px;
+    }
+
+    .completed-card p {
+      color: var(--text-muted);
+      font-size: 0.94rem;
+      max-width: 480px;
+      margin: 0 auto 20px;
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 20px 16px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="index.html" class="brand" aria-label="TickitPlug Home">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+            <path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>
+          </svg>
+        </span>
+        <span>TickitPlug</span>
+      </a>
+
+      <a href="event.html" class="back-link">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6"/>
+        </svg>
+        Back to Event
+      </a>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- Order Summary Card -->
+    <section id="orderSummaryCard" class="card">
+      <div class="card-header">
+        <h1>Ticket Request Summary</h1>
+        <span id="paymentStatusPill" class="status-pill status-neutral">
+          <span class="pill-dot"></span>
+          No Payment Yet
+        </span>
+      </div>
+      <div class="card-body">
+        <div id="orderSummaryList" class="summary-list"></div>
+      </div>
+    </section>
+
+    <!-- Step 1: Request & 10-Minute Seller Confirmation -->
+    <section id="step1Card" class="card">
+      <div class="card-header">
+        <h2>Step 1: Request &amp; Seller Confirmation</h2>
+        <span id="sellerStatusPill" class="status-pill status-neutral">
+          <span class="pill-dot"></span>
+          Not Requested
+        </span>
+      </div>
+      <div class="card-body">
+        <!-- Initial Request State -->
+        <div id="requestStartBlock">
+          <p style="font-size: 0.92rem; color: var(--text-muted); margin-bottom: 14px;">
+            Tap <strong>Request to Buy</strong> to temporarily reserve this ticket. You will not pay until the seller confirms within 10 minutes that they still have the ticket and are ready to meet.
+          </p>
+          <button type="button" id="requestBuyBtn" class="btn btn-primary" style="width: 100%;">
+            Request to Buy (0 GHS Due Now)
+          </button>
+        </div>
+
+        <!-- Waiting for Seller 10-Min Timer -->
+        <div id="waitingBlock" class="hidden-block">
+          <div class="timer-box" id="timerBox">
+            <div class="timer-copy">
+              <strong id="waitingTitle">Ticket temporarily reserved</strong>
+              <span id="waitingDescription">Waiting for seller to confirm they have the ticket and are ready to meet.</span>
+            </div>
+            <div id="countdownClock" class="timer-clock">10:00</div>
+          </div>
+
+          <div class="action-row">
+            <button type="button" id="cancelRequestBtn" class="btn btn-secondary">
+              Cancel Request
+            </button>
+            <button type="button" id="simulateConfirmBtn" class="btn btn-primary">
+              Simulate Seller Confirmed
+            </button>
+            <button type="button" id="simulateExpiredBtn" class="btn btn-secondary">
+              Simulate Expired
+            </button>
+            <button type="button" id="requestAgainBtn" class="btn btn-primary hidden-block">
+              Request Again
+            </button>
+            <a id="pickAnotherTicketLink" href="event.html" class="btn btn-secondary hidden-block">
+              Pick Another Ticket
+            </a>
+          </div>
+        </div>
+
+        <!-- Seller Confirmed Banner -->
+        <div id="confirmedBanner" class="hidden-block">
+          <div class="timer-box" style="background: var(--success-soft); border-color: #b7ebd6;">
+            <div class="timer-copy">
+              <strong style="color: var(--success-text);">Seller confirmed availability!</strong>
+              <span style="color: #065f46;">Complete payment in Step 2 to lock in your ticket and unlock meetup details.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Pay to Lock Ticket -->
+    <section id="step2Card" class="card">
+      <div class="card-header">
+        <h2>Step 2: Pay to Lock Ticket</h2>
+      </div>
+      <div class="card-body">
+        <div id="step2Locked" class="locked-notice">
+          Payment unlocks as soon as the seller confirms your request.
+        </div>
+
+        <div id="step2PayBlock" class="hidden-block">
+          <div class="pay-box">
+            <div>
+              <strong>Your ticket is ready to lock in</strong>
+              <p>TickitPlug holds your GHS payment safely until you meet the seller, inspect the ticket in person, and confirm receipt.</p>
+            </div>
+            <button type="button" id="payNowBtn" class="btn btn-success">
+              Pay Now to Lock Ticket
+            </button>
+          </div>
+        </div>
+
+        <div id="step2PaidBanner" class="hidden-block">
+          <div class="timer-box" style="background: var(--success-soft); border-color: #b7ebd6;">
+            <div class="timer-copy">
+              <strong style="color: var(--success-text);">Payment held safely by TickitPlug</strong>
+              <span style="color: #065f46;">Your meetup details and chat are now unlocked below.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3: Handover & Confirm Receipt -->
+    <section id="step3Card" class="card">
+      <div class="card-header">
+        <h2>Step 3: Physical Handover &amp; Receipt</h2>
+      </div>
+      <div class="card-body">
+        <div id="step3Locked" class="locked-notice">
+          Meetup location and seller chat unlock after payment is locked in.
+        </div>
+
+        <div id="step3Unlocked" class="hidden-block">
+          <div class="handover-banner">
+            <div>
+              <strong style="display: block; font-size: 0.95rem;">Agreed Handover Location</strong>
+              <span id="handoverLocationText" style="font-size: 0.9rem; color: var(--text-muted);"></span>
+            </div>
+            <span id="handoverMethodBadge" class="handover-method-tag">Public Meetup</span>
+          </div>
+
+          <!-- Quick Chat Prototype -->
+          <div class="chat-box">
+            <div id="chatMessages" class="chat-messages">
+              <div class="chat-bubble chat-seller">
+                Hi! I confirmed your request. Let me know what time works to meet at the agreed spot.
+                <span class="chat-meta" id="chatSellerMeta">Seller &bull; Just now</span>
+              </div>
+            </div>
+            <form id="chatForm" class="chat-input-row">
+              <input type="text" id="chatInput" class="chat-input" placeholder="Message seller about meetup time..." autocomplete="off" />
+              <button type="submit" class="btn btn-primary" style="padding: 9px 16px;">Send</button>
+            </form>
+          </div>
+
+          <button type="button" id="confirmReceiptBtn" class="btn btn-success">
+            Confirm Receipt &amp; Release Payout
+          </button>
+
+          <div id="releaseConfirmBox" class="confirm-release-box hidden-block">
+            <div>
+              <span class="confirm-release-tag">FINAL WARNING</span>
+              <strong class="confirm-release-heading">Have you received and checked your ticket?</strong>
+              <ul class="confirm-release-checklist">
+                <li><strong>Irreversible payout:</strong> Once you tap 'Yes, Release Payout', funds go straight to the seller, TickitPlug no longer holds your money, and this action cannot be undone.</li>
+                <li><strong>Inspect first:</strong> Only tap 'Yes, Release Payout' after physically receiving your ticket and checking the event name, date, tier, and condition during handover.</li>
+              </ul>
+            </div>
+            <div class="confirm-release-actions">
+              <button type="button" id="cancelReleaseBtn" class="btn btn-secondary">
+                Go Back
+              </button>
+              <button type="button" id="finalReleaseBtn" class="btn btn-success-inline">
+                Yes, Release Payout
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Completed Order Card -->
+    <section id="completedCard" class="completed-card" aria-live="polite">
+      <div class="check-circle" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6 9 17l-5-5"/>
+        </svg>
+      </div>
+      <h2>Handover Complete!</h2>
+      <p>
+        You have confirmed receipt of your ticket. TickitPlug has released the payout to the seller. Enjoy the event!
+      </p>
+      <a href="index.html" class="btn btn-primary">Browse More Events</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    &copy; 2026 TickitPlug &bull; Safe Fan-to-Fan Ticket Resale in Ghana
+  </footer>
+
+  <script>
+    function formatGHS(amount) {
+      return "GHS " + Number(amount).toLocaleString("en-US");
+    }
+
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[ch]);
+    }
+
+    // Read order details from URL params or use clean defaults
+    const params = new URLSearchParams(window.location.search);
+    const order = {
+      event: params.get("event") || "Afro Future Festival 2026",
+      tier: params.get("tier") || "Regular Ticket",
+      qty: Number(params.get("qty")) || 1,
+      priceGHS: Number(params.get("price")) || 420,
+      seller: params.get("seller") || "Kwame A.",
+      handover: params.get("handover") || "Public Meetup",
+      location: params.get("location") || "A&C Mall, East Legon, Accra"
+    };
+    const ordersStorageKey = "tickitplug_orders_v1";
+    const orderStorageId = JSON.stringify([
+      order.event,
+      order.tier,
+      order.priceGHS,
+      order.seller,
+      order.handover,
+      order.location
+    ]);
+
+    const totalGHS = order.priceGHS * order.qty;
+
+    // Render Order Summary
+    document.getElementById("orderSummaryList").innerHTML = `
+      <div class="summary-item">
+        <span class="summary-label">Event</span>
+        <span class="summary-value">${escapeHTML(order.event)}</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Ticket</span>
+        <span class="summary-value">${order.qty}x ${escapeHTML(order.tier)}</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Seller</span>
+        <span class="summary-value">${escapeHTML(order.seller)}</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Buyer Fee</span>
+        <span class="summary-value" style="color: var(--success-text);">0 GHS (0%)</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Total</span>
+        <span class="summary-value" style="font-size: 1.05rem;">${formatGHS(totalGHS)}</span>
+      </div>
+    `;
+
+    document.getElementById("payNowBtn").textContent = `Pay ${formatGHS(totalGHS)} to Lock Ticket`;
+    document.getElementById("handoverLocationText").textContent = order.location;
+    document.getElementById("handoverMethodBadge").textContent = order.handover;
+    document.getElementById("chatSellerMeta").textContent = `${order.seller} • Just now`;
+
+    const paymentStatusPill = document.getElementById("paymentStatusPill");
+    const sellerStatusPill = document.getElementById("sellerStatusPill");
+    const requestStartBlock = document.getElementById("requestStartBlock");
+    const waitingBlock = document.getElementById("waitingBlock");
+    const confirmedBanner = document.getElementById("confirmedBanner");
+    const countdownEl = document.getElementById("countdownClock");
+    const timerBox = document.getElementById("timerBox");
+    const waitingTitle = document.getElementById("waitingTitle");
+    const waitingDescription = document.getElementById("waitingDescription");
+    const cancelRequestBtn = document.getElementById("cancelRequestBtn");
+    const simulateConfirmBtn = document.getElementById("simulateConfirmBtn");
+    const simulateExpiredBtn = document.getElementById("simulateExpiredBtn");
+    const requestAgainBtn = document.getElementById("requestAgainBtn");
+    const pickAnotherTicketLink = document.getElementById("pickAnotherTicketLink");
+
+    const step2Locked = document.getElementById("step2Locked");
+    const step2PayBlock = document.getElementById("step2PayBlock");
+    const step2PaidBanner = document.getElementById("step2PaidBanner");
+
+    const step3Locked = document.getElementById("step3Locked");
+    const step3Unlocked = document.getElementById("step3Unlocked");
+
+    const confirmReceiptBtn = document.getElementById("confirmReceiptBtn");
+    const releaseConfirmBox = document.getElementById("releaseConfirmBox");
+    const cancelReleaseBtn = document.getElementById("cancelReleaseBtn");
+    const finalReleaseBtn = document.getElementById("finalReleaseBtn");
+
+    let timerInterval = null;
+    let secondsLeft = 10 * 60;
+    let flowStage = "initial";
+    let chatHistory = [];
+
+    function readOrdersStore() {
+      try {
+        const storedOrders = localStorage.getItem(ordersStorageKey);
+        if (storedOrders === null) return {};
+
+        const parsedOrders = JSON.parse(storedOrders);
+        if (!parsedOrders || typeof parsedOrders !== "object" || Array.isArray(parsedOrders)) {
+          throw new Error("Saved TickitPlug orders must be an object.");
+        }
+
+        return parsedOrders;
+      } catch (error) {
+        console.error("Could not read saved TickitPlug orders.", error);
+        return {};
+      }
+    }
+
+    function saveOrderState() {
+      try {
+        const orders = readOrdersStore();
+        orders[orderStorageId] = {
+          stage: flowStage,
+          remainingSeconds: flowStage === "waiting" ? secondsLeft : null,
+          chatMessages: chatHistory
+        };
+        localStorage.setItem(ordersStorageKey, JSON.stringify(orders));
+      } catch (error) {
+        console.error("Could not save TickitPlug order state.", error);
+      }
+    }
+
+    function readSavedOrderState() {
+      try {
+        const savedState = readOrdersStore()[orderStorageId];
+        if (savedState === undefined) return null;
+
+        const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
+        if (!savedState || typeof savedState !== "object" || !validStages.includes(savedState.stage)) {
+          throw new Error("Saved TickitPlug order has an invalid flow stage.");
+        }
+
+        if (
+          savedState.stage === "waiting" &&
+          (!Number.isInteger(savedState.remainingSeconds) ||
+            savedState.remainingSeconds < 0 ||
+            savedState.remainingSeconds > 10 * 60)
+        ) {
+          throw new Error("Saved TickitPlug order has invalid remaining time.");
+        }
+
+        if (!Array.isArray(savedState.chatMessages) || !savedState.chatMessages.every((message) => typeof message === "string")) {
+          throw new Error("Saved TickitPlug order has invalid chat messages.");
+        }
+
+        return savedState;
+      } catch (error) {
+        console.error("Could not read saved TickitPlug order state.", error);
+        return null;
+      }
+    }
+
+    function resetWaitingState() {
+      waitingTitle.textContent = "Ticket temporarily reserved";
+      waitingDescription.textContent = "Waiting for seller to confirm they have the ticket and are ready to meet.";
+      timerBox.style.background = "";
+      timerBox.style.borderColor = "";
+      countdownEl.style.borderColor = "";
+      cancelRequestBtn.classList.remove("hidden-block");
+      simulateConfirmBtn.classList.remove("hidden-block");
+      simulateExpiredBtn.classList.remove("hidden-block");
+      requestAgainBtn.classList.add("hidden-block");
+      pickAnotherTicketLink.classList.add("hidden-block");
+    }
+
+    function expireRequest() {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      secondsLeft = 0;
+      flowStage = "expired";
+      countdownEl.textContent = "00:00";
+      waitingTitle.textContent = "Seller confirmation expired";
+      waitingDescription.textContent = "The seller did not confirm before the window ended. No payment was charged (0 GHS).";
+      timerBox.style.background = "var(--bg)";
+      timerBox.style.borderColor = "var(--border)";
+      countdownEl.style.borderColor = "var(--border)";
+
+      sellerStatusPill.className = "status-pill status-neutral";
+      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Expired';
+
+      cancelRequestBtn.classList.add("hidden-block");
+      simulateConfirmBtn.classList.add("hidden-block");
+      simulateExpiredBtn.classList.add("hidden-block");
+      requestAgainBtn.classList.remove("hidden-block");
+      pickAnotherTicketLink.classList.remove("hidden-block");
+      saveOrderState();
+    }
+
+    function showExpiredState() {
+      waitingBlock.classList.remove("hidden-block");
+      requestStartBlock.classList.add("hidden-block");
+      expireRequest();
+    }
+
+    function startCountdown(remainingSeconds) {
+      clearInterval(timerInterval);
+      secondsLeft = Number.isInteger(remainingSeconds) ? remainingSeconds : 10 * 60;
+      if (secondsLeft <= 0) {
+        showExpiredState();
+        return;
+      }
+
+      countdownEl.textContent = `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
+      timerInterval = setInterval(() => {
+        secondsLeft = Math.max(secondsLeft - 1, 0);
+        const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
+        const secs = String(secondsLeft % 60).padStart(2, "0");
+        countdownEl.textContent = `${mins}:${secs}`;
+        if (secondsLeft <= 0) {
+          expireRequest();
+          return;
+        }
+        saveOrderState();
+      }, 1000);
+      saveOrderState();
+    }
+
+    function showConfirmedState() {
+      requestStartBlock.classList.add("hidden-block");
+      waitingBlock.classList.add("hidden-block");
+      confirmedBanner.classList.remove("hidden-block");
+      sellerStatusPill.className = "status-pill status-held";
+      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Seller Confirmed';
+      paymentStatusPill.className = "status-pill status-ready";
+      paymentStatusPill.innerHTML = '<span class="pill-dot"></span> Ready to Pay';
+      step2Locked.classList.add("hidden-block");
+      step2PayBlock.classList.remove("hidden-block");
+    }
+
+    function showPaidState() {
+      requestStartBlock.classList.add("hidden-block");
+      waitingBlock.classList.add("hidden-block");
+      confirmedBanner.classList.remove("hidden-block");
+      sellerStatusPill.className = "status-pill status-held";
+      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Seller Confirmed';
+      step2Locked.classList.add("hidden-block");
+      step2PayBlock.classList.add("hidden-block");
+      step2PaidBanner.classList.remove("hidden-block");
+      paymentStatusPill.className = "status-pill status-held";
+      paymentStatusPill.innerHTML = '<span class="pill-dot"></span> Payment Held Safely';
+      step3Locked.classList.add("hidden-block");
+      step3Unlocked.classList.remove("hidden-block");
+    }
+
+    function showCompletedState() {
+      document.getElementById("orderSummaryCard").style.display = "none";
+      document.getElementById("step1Card").style.display = "none";
+      document.getElementById("step2Card").style.display = "none";
+      document.getElementById("step3Card").style.display = "none";
+      document.getElementById("completedCard").classList.add("visible");
+    }
+
+    function restoreChatMessages() {
+      chatHistory.forEach((text) => {
+        const bubble = document.createElement("div");
+        bubble.className = "chat-bubble chat-buyer";
+        bubble.innerHTML = `${escapeHTML(text)}<span class="chat-meta">You &bull; Just now</span>`;
+        chatMessages.appendChild(bubble);
+      });
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function restoreOrderState(savedState) {
+      if (!savedState) {
+        flowStage = "initial";
+        saveOrderState();
+        return;
+      }
+
+      flowStage = savedState.stage;
+      chatHistory = savedState.chatMessages;
+      restoreChatMessages();
+
+      if (flowStage === "waiting") {
+        resetWaitingState();
+        requestStartBlock.classList.add("hidden-block");
+        waitingBlock.classList.remove("hidden-block");
+        sellerStatusPill.className = "status-pill status-waiting";
+        sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Waiting for Seller';
+        startCountdown(savedState.remainingSeconds);
+      } else if (flowStage === "expired") {
+        resetWaitingState();
+        showExpiredState();
+      } else if (flowStage === "confirmed") {
+        showConfirmedState();
+      } else if (flowStage === "paid") {
+        showPaidState();
+      } else if (flowStage === "completed") {
+        showCompletedState();
+      }
+    }
+
+    // Step 1: Buyer clicks Request to Buy
+    document.getElementById("requestBuyBtn").addEventListener("click", () => {
+      flowStage = "waiting";
+      resetWaitingState();
+      requestStartBlock.classList.add("hidden-block");
+      waitingBlock.classList.remove("hidden-block");
+      sellerStatusPill.className = "status-pill status-waiting";
+      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Waiting for Seller';
+      startCountdown();
+    });
+
+    requestAgainBtn.addEventListener("click", () => {
+      flowStage = "waiting";
+      resetWaitingState();
+      sellerStatusPill.className = "status-pill status-waiting";
+      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Waiting for Seller';
+      startCountdown();
+    });
+
+    simulateExpiredBtn.addEventListener("click", () => {
+      expireRequest();
+    });
+
+    // Cancel Request
+    cancelRequestBtn.addEventListener("click", () => {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      waitingBlock.classList.add("hidden-block");
+      requestStartBlock.classList.remove("hidden-block");
+      sellerStatusPill.className = "status-pill status-neutral";
+      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Not Requested';
+      flowStage = "initial";
+      resetWaitingState();
+      saveOrderState();
+    });
+
+    // Simulate Seller Confirmed -> Unlocks Step 2 (Pay)
+    document.getElementById("simulateConfirmBtn").addEventListener("click", () => {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      flowStage = "confirmed";
+      showConfirmedState();
+      saveOrderState();
+    });
+
+    // Step 2: Buyer Pays -> Holds funds & Unlocks Step 3 (Meetup & Chat)
+    document.getElementById("payNowBtn").addEventListener("click", () => {
+      flowStage = "paid";
+      showPaidState();
+      saveOrderState();
+    });
+
+    // Quick Chat Prototype
+    const chatForm = document.getElementById("chatForm");
+    const chatInput = document.getElementById("chatInput");
+    const chatMessages = document.getElementById("chatMessages");
+
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text) return;
+
+      const bubble = document.createElement("div");
+      bubble.className = "chat-bubble chat-buyer";
+      bubble.innerHTML = `${escapeHTML(text)}<span class="chat-meta">You &bull; Just now</span>`;
+      chatMessages.appendChild(bubble);
+      chatHistory.push(text);
+      chatInput.value = "";
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      saveOrderState();
+    });
+
+    // Step 3: Show inline confirmation before releasing payout
+    confirmReceiptBtn.addEventListener("click", () => {
+      confirmReceiptBtn.classList.add("hidden-block");
+      releaseConfirmBox.classList.remove("hidden-block");
+    });
+
+    // Go back if tapped by mistake
+    cancelReleaseBtn.addEventListener("click", () => {
+      releaseConfirmBox.classList.add("hidden-block");
+      confirmReceiptBtn.classList.remove("hidden-block");
+    });
+
+    // Final release
+    finalReleaseBtn.addEventListener("click", () => {
+      flowStage = "completed";
+      saveOrderState();
+      showCompletedState();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    restoreOrderState(readSavedOrderState());
+  </script>
+</body>
+</html>
