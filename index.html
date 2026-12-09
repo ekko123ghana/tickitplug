@@ -1139,8 +1139,10 @@
         isDiscount: true,
         gradient: "linear-gradient(135deg, #0f766e, #00a3ff)",
         listings: [
-          { seller: "Kwame A.", rating: "4.9", item: "General Ticket", qty: 2, meetup: "East Legon / A&C Mall", priceGHS: 420, gateGHS: 500 },
-          { seller: "Ama B.", rating: "5.0", item: "2-Day Weekend Ticket", qty: 1, meetup: "El Wak Gate / Osu", priceGHS: 800, gateGHS: 900 }
+          { seller: "Kwame A.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Public Meetup", location: "A&C Mall, East Legon, Accra", priceGHS: 420 },
+          { seller: "Ama B.", passTitle: "Regular Ticket", qty: 1, handoverMethod: "Venue Gate", location: "El Wak Stadium Main Gate", priceGHS: 450 },
+          { seller: "Kojo N.", passTitle: "VIP Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Osu Oxford Street, Accra", priceGHS: 750 },
+          { seller: "Efua T.", passTitle: "Regular Ticket", qty: 1, handoverMethod: "Venue Gate", location: "El Wak North Gate Entrance", priceGHS: 500 }
         ]
       },
       {
@@ -1158,8 +1160,9 @@
         isDiscount: true,
         gradient: "linear-gradient(135deg, #d97706, #ef4444)",
         listings: [
-          { seller: "Kofi M.", rating: "4.8", item: "Standard Ticket", qty: 3, meetup: "Spintex / Junction Mall", priceGHS: 100, gateGHS: 120 },
-          { seller: "Esi D.", rating: "5.0", item: "VIP Lounge Ticket", qty: 2, meetup: "Airport Residential", priceGHS: 220, gateGHS: 250 }
+          { seller: "Kofi M.", passTitle: "Regular Ticket", qty: 3, handoverMethod: "Public Meetup", location: "Junction Mall, Nungua / Spintex", priceGHS: 100 },
+          { seller: "Esi D.", passTitle: "VIP Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Marina Mall, Airport Residential", priceGHS: 220 },
+          { seller: "Nii L.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Venue Gate", location: "Untamed Empire Main Entrance", priceGHS: 120 }
         ]
       },
       {
@@ -1177,8 +1180,9 @@
         isDiscount: false,
         gradient: "linear-gradient(135deg, #1e293b, #3b82f6)",
         listings: [
-          { seller: "Yaw K.", rating: "4.9", item: "Regular Floor Ticket", qty: 2, meetup: "Ridge / AICC Gate", priceGHS: 300, gateGHS: 300 },
-          { seller: "Nana O.", rating: "4.7", item: "VIP Ticket", qty: 1, meetup: "Cantonments", priceGHS: 600, gateGHS: 650 }
+          { seller: "Yaw K.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Venue Gate", location: "Grand Arena AICC Main Gate", priceGHS: 300 },
+          { seller: "Nana O.", passTitle: "VIP Ticket", qty: 1, handoverMethod: "Public Meetup", location: "Accra Mall Food Court", priceGHS: 600 },
+          { seller: "Mawuli A.", passTitle: "Regular Ticket", qty: 3, handoverMethod: "Public Meetup", location: "Ridge / Circle Shell Station", priceGHS: 270 }
         ]
       },
       {
@@ -1196,8 +1200,8 @@
         isDiscount: true,
         gradient: "linear-gradient(135deg, #0284c7, #00b67a)",
         listings: [
-          { seller: "Abena S.", rating: "5.0", item: "Wave General Ticket", qty: 2, meetup: "Labone", priceGHS: 240, gateGHS: 280 },
-          { seller: "Kojo T.", rating: "4.8", item: "Cabana Access Ticket", qty: 1, meetup: "La Palm Main Gate", priceGHS: 520, gateGHS: 550 }
+          { seller: "Abena S.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Labone Junction, Accra", priceGHS: 240 },
+          { seller: "Kojo T.", passTitle: "VIP Ticket", qty: 1, handoverMethod: "Venue Gate", location: "La Palm Beach Main Gate", priceGHS: 520 }
         ]
       },
       {
@@ -1215,8 +1219,8 @@
         isDiscount: true,
         gradient: "linear-gradient(135deg, #059669, #10b981)",
         listings: [
-          { seller: "Selorm G.", rating: "4.9", item: "Popular Stand Ticket", qty: 4, meetup: "Osu / Stadium Gate", priceGHS: 130, gateGHS: 150 },
-          { seller: "Fifi R.", rating: "4.8", item: "VIP Ticket", qty: 2, meetup: "Dansoman / Ring Road", priceGHS: 380, gateGHS: 400 }
+          { seller: "Selorm G.", passTitle: "Regular Ticket", qty: 4, handoverMethod: "Venue Gate", location: "Accra Sports Stadium Osu Gate", priceGHS: 130 },
+          { seller: "Fifi R.", passTitle: "VIP Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Danquah Circle, Osu", priceGHS: 380 }
         ]
       },
       {
@@ -1234,8 +1238,8 @@
         isDiscount: false,
         gradient: "linear-gradient(135deg, #7c3aed, #ec4899)",
         listings: [
-          { seller: "Afia N.", rating: "5.0", item: "Standard Ticket", qty: 2, meetup: "Adum / Kumasi City Mall", priceGHS: 100, gateGHS: 100 },
-          { seller: "Osei P.", rating: "4.9", item: "Table Seat Ticket", qty: 1, meetup: "Rattray Park Gate", priceGHS: 200, gateGHS: 220 }
+          { seller: "Afia N.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Kumasi City Mall, Asokwa", priceGHS: 100 },
+          { seller: "Osei P.", passTitle: "VIP Ticket", qty: 1, handoverMethod: "Venue Gate", location: "Rattray Park Main Gate", priceGHS: 200 }
         ]
       }
     ];
@@ -1311,11 +1315,73 @@
       return eventIdMatches || eventDetailsMatch;
     }
 
-    function createCustomEvent(listings) {
+    function readSavedOrders() {
+      try {
+        const storedOrders = localStorage.getItem("tickitplug_orders_v1");
+        if (storedOrders === null) return {};
+
+        const orders = JSON.parse(storedOrders);
+        if (
+          !orders ||
+          typeof orders !== "object" ||
+          Array.isArray(orders) ||
+          Object.getPrototypeOf(orders) !== Object.prototype
+        ) {
+          throw new TypeError("Saved orders must be a plain object.");
+        }
+
+        return orders;
+      } catch (error) {
+        console.warn("Unable to read completed orders from localStorage.", error);
+        return {};
+      }
+    }
+
+    function isListingOrderCompleted(listing, event, savedOrders) {
+      const eventName = typeof event.name === "string" ? event.name : event.eventName;
+      const ticketName =
+        typeof listing.ticketTier === "string"
+          ? listing.ticketTier
+          : (typeof listing.passTitle === "string"
+            ? listing.passTitle
+            : (typeof listing.item === "string" ? listing.item : ""));
+      const tier = ticketName.toLowerCase().includes("vip") ? "VIP Ticket" : "Regular Ticket";
+      const priceGHS = Number(listing.priceGHS);
+      const seller =
+        typeof listing.seller === "string" && listing.seller.trim()
+          ? listing.seller.trim()
+          : "You";
+      const handoverMethod =
+        listing.handoverMethod === "Public Meetup" ||
+        listing.handoverMethod === "Venue Gate"
+          ? listing.handoverMethod
+          : (/gate/i.test(listing.meetup || "") ? "Venue Gate" : "Public Meetup");
+      const location =
+        typeof listing.location === "string" && listing.location.trim()
+          ? listing.location.trim()
+          : (typeof listing.meetup === "string" ? listing.meetup.trim() : "");
+      const orderId = JSON.stringify([
+        eventName,
+        tier,
+        priceGHS,
+        seller,
+        handoverMethod,
+        location
+      ]);
+      const savedOrder = savedOrders[orderId];
+
+      return Boolean(savedOrder && savedOrder.stage === "completed");
+    }
+
+    function createCustomEvent(listings, savedOrders) {
       const firstListing = listings[0];
-      const lowestListing = listings.reduce(
+      const availableListings = listings.filter(
+        (listing) => !isListingOrderCompleted(listing, firstListing, savedOrders)
+      );
+      const priceSource = availableListings.length > 0 ? availableListings : listings;
+      const lowestListing = priceSource.reduce(
         (lowest, listing) => listing.priceGHS < lowest.priceGHS ? listing : lowest,
-        firstListing
+        priceSource[0]
       );
       const isDiscount = lowestListing.priceGHS < lowestListing.gateGHS;
       const discountPercent = isDiscount
@@ -1329,8 +1395,8 @@
         date: firstListing.dateTime,
         venue: firstListing.venue,
         passType: "Ticket",
-        fanListingsCount: listings.length,
-        ticketsAvailable: listings.reduce((total, listing) => total + listing.qty, 0),
+        fanListingsCount: availableListings.length,
+        ticketsAvailable: availableListings.reduce((total, listing) => total + listing.qty, 0),
         startingPriceGHS: lowestListing.priceGHS,
         gatePriceGHS: lowestListing.gateGHS,
         dealBadge: isDiscount ? `${discountPercent}% below gate` : "At gate price",
@@ -1342,15 +1408,23 @@
 
     function getEventsWithUserListings() {
       const userListings = readUserListings();
+      const savedOrders = readSavedOrders();
       const eventsWithCounts = eventsData.map((event) => {
         const matches = userListings.filter((listing) => savedListingMatchesEvent(listing, event));
-        if (matches.length === 0) return event;
-
-        const lowestSavedListing = matches.reduce(
-          (lowest, listing) => listing.priceGHS < lowest.priceGHS ? listing : lowest,
-          matches[0]
+        const completedCatalogListings = event.listings.filter(
+          (listing) => isListingOrderCompleted(listing, event, savedOrders)
         );
-        const hasLowerSavedPrice = lowestSavedListing.priceGHS < event.startingPriceGHS;
+        const availableMatches = matches.filter(
+          (listing) => !isListingOrderCompleted(listing, event, savedOrders)
+        );
+        if (matches.length === 0 && completedCatalogListings.length === 0) return event;
+
+        const lowestSavedListing = availableMatches.reduce(
+          (lowest, listing) => listing.priceGHS < lowest.priceGHS ? listing : lowest,
+          availableMatches[0]
+        );
+        const hasLowerSavedPrice =
+          lowestSavedListing && lowestSavedListing.priceGHS < event.startingPriceGHS;
         const startingPriceGHS = hasLowerSavedPrice
           ? lowestSavedListing.priceGHS
           : event.startingPriceGHS;
@@ -1362,8 +1436,11 @@
 
         return {
           ...event,
-          fanListingsCount: event.fanListingsCount + matches.length,
-          ticketsAvailable: event.ticketsAvailable + matches.reduce((total, listing) => total + listing.qty, 0),
+          fanListingsCount: Math.max(0, event.fanListingsCount - completedCatalogListings.length) + availableMatches.length,
+          ticketsAvailable: Math.max(
+            0,
+            event.ticketsAvailable - completedCatalogListings.reduce((total, listing) => total + listing.qty, 0)
+          ) + availableMatches.reduce((total, listing) => total + listing.qty, 0),
           startingPriceGHS,
           gatePriceGHS,
           dealBadge: hasLowerSavedPrice
@@ -1383,7 +1460,9 @@
         customEventGroups.get(key).push(listing);
       });
 
-      const customEvents = Array.from(customEventGroups.values()).map(createCustomEvent);
+      const customEvents = Array.from(customEventGroups.values()).map(
+        (listings) => createCustomEvent(listings, savedOrders)
+      );
       return eventsWithCounts.concat(customEvents);
     }
 
