@@ -1051,6 +1051,16 @@
       });
     }
 
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, (character) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;"
+      })[character]);
+    }
+
     let selectedEventId = "";
 
     // Render the custom event dropdown
@@ -1230,6 +1240,9 @@
         closeEventDropdown();
       }
     });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeEventDropdown();
+    });
     ticketTier.addEventListener("change", () => {
       updateGateCapHint();
       validateAskingPriceLive();
@@ -1374,35 +1387,35 @@
       confirmationSummaryList.innerHTML = `
         <div class="summary-item">
           <span class="summary-item-label">Event</span>
-          <span class="summary-item-value">${resolvedEventName}</span>
+          <span class="summary-item-value">${escapeHTML(resolvedEventName)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Date &amp; Time</span>
-          <span class="summary-item-value">${resolvedDateTime}</span>
+          <span class="summary-item-value">${escapeHTML(resolvedDateTime)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Venue</span>
-          <span class="summary-item-value">${resolvedVenue}</span>
+          <span class="summary-item-value">${escapeHTML(resolvedVenue)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Ticket Tier &amp; Quantity</span>
-          <span class="summary-item-value">${qtyVal}x ${ticketTier.value}</span>
+          <span class="summary-item-value">${escapeHTML(`${qtyVal}x ${ticketTier.value}`)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Buyer Pays (per ticket)</span>
-          <span class="summary-item-value">${formatAmount(priceVal)} GHS (Gate: ${formatAmount(resolvedGatePrice)} GHS)</span>
+          <span class="summary-item-value">${escapeHTML(`${formatAmount(priceVal)} GHS (Gate: ${formatAmount(resolvedGatePrice)} GHS)`)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Your Payout (90%)</span>
-          <span class="summary-item-value" style="color: var(--success-text);">${formatAmount(perTicketPayout)} GHS per ticket (${formatAmount(totalPayout)} GHS total)</span>
+          <span class="summary-item-value" style="color: var(--success-text);">${escapeHTML(`${formatAmount(perTicketPayout)} GHS per ticket (${formatAmount(totalPayout)} GHS total)`)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Handover Method</span>
-          <span class="summary-item-value">${handoverMethod}</span>
+          <span class="summary-item-value">${escapeHTML(handoverMethod)}</span>
         </div>
         <div class="summary-item">
           <span class="summary-item-label">Handover Location</span>
-          <span class="summary-item-value">${locationVal}</span>
+          <span class="summary-item-value">${escapeHTML(locationVal)}</span>
         </div>
       `;
 
