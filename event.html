@@ -869,7 +869,15 @@
   <!-- Confirmation Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script>
+  <script type="module">
+    import {
+      collection,
+      db,
+      getDocs,
+      getOrderDocumentId,
+      onSnapshot
+    } from "./firebase.js";
+
     const eventsCatalog = [
       {
         id: 1,
@@ -1206,6 +1214,7 @@
     const listingsContainer = document.getElementById("listingsContainer");
     const listingsCountEl = document.getElementById("listingsCount");
     const emptyListingsEl = document.getElementById("emptyListings");
+    const emptyListingsMarkup = emptyListingsEl.innerHTML;
     const filterButtons = document.querySelectorAll(".filter-btn");
     const resetFilterBtn = document.getElementById("resetFilterBtn");
     const toastEl = document.getElementById("toast");
@@ -1220,23 +1229,25 @@
       }, 3600);
     }
 
-    function readSavedListings() {
+    async function readSavedListings() {
       try {
-        const storedListings = localStorage.getItem("tickitplug_user_listings_v1");
-        const savedListings = storedListings === null ? [] : JSON.parse(storedListings);
-        if (!Array.isArray(savedListings)) {
-          throw new TypeError("Saved listings must be an array.");
-        }
-        return savedListings;
+        const snapshot = await getDocs(collection(db, "listings"));
+        return snapshot.docs.map((listingDoc) => ({
+          ...listingDoc.data(),
+          listingId: listingDoc.id
+        }));
       } catch (error) {
-        console.error("Unable to read saved listings from localStorage.", error);
-        showToast("Saved listings could not be loaded from this browser.");
-        return [];
+        console.error("Unable to read seller listings from Firestore.", error);
+        showToast("Ticket listings could not be loaded from Firestore.");
+        return null;
       }
     }
 
-    const savedUserListings = readSavedListings();
-    const activeEvent = getSelectedEvent(savedUserListings);
+    let savedUserListings = [];
+    let activeEvent = getSelectedEvent(savedUserListings);
+    let activeEventListings = activeEvent.listings.slice();
+    let savedOrders = {};
+    let eventRefreshVersion = 0;
 
     function isValidSavedListing(listing) {
       if (!listing || typeof listing !== "object") return false;
@@ -1246,7 +1257,7 @@
       return (
         typeof listing.eventName === "string" &&
         typeof listing.venue === "string" &&
-        typeof listing.ticketTier === "string" &&
+        (listing.ticketTier === "Regular Ticket" || listing.ticketTier === "VIP Ticket") &&
         typeof listing.location === "string" &&
         (listing.handoverMethod === "Public Meetup" ||
           listing.handoverMethod === "Venue Gate") &&
@@ -1255,15 +1266,16 @@
         Number.isFinite(priceGHS) &&
         priceGHS > 0 &&
         Number.isFinite(gateGHS) &&
-        gateGHS > 0
+        gateGHS > 0 &&
+        priceGHS <= gateGHS
       );
     }
 
-    function getSavedListingsForEvent(event) {
+    function getSavedListingsForEvent(event, listings) {
       const eventName = event.name.trim().toLowerCase();
       const venue = event.venue.trim().toLowerCase();
 
-      return savedUserListings
+      return listings
         .filter((listing) => {
           if (!isValidSavedListing(listing)) return false;
           const eventIdMatches =
@@ -1279,6 +1291,7 @@
         })
         .map((listing) => ({
           passTitle: listing.ticketTier,
+          listingId: listing.listingId,
           qty: Number(listing.qty),
           seller: typeof listing.seller === "string" ? listing.seller : "You",
           rating: typeof listing.rating === "string" ? listing.rating : "5.0",
@@ -1292,10 +1305,7 @@
         }));
     }
 
-    const activeEventListings = activeEvent.listings.concat(getSavedListingsForEvent(activeEvent));
-
     function renderEventSummary() {
-      const savedOrders = readSavedOrders();
       const availableListings = activeEventListings.filter(
         (listing) => getListingOrderStage(listing, savedOrders) === null
       );
@@ -1372,40 +1382,45 @@
         handover,
         location
       });
+      if (typeof listing.listingId === "string" && listing.listingId) {
+        params.set("listingId", listing.listingId);
+      }
 
       return params;
     }
 
     function getOrderStorageId(params) {
-      return JSON.stringify([
-        params.get("event"),
-        params.get("tier"),
-        Number(params.get("price")),
-        params.get("seller"),
-        params.get("handover"),
-        params.get("location")
-      ]);
+      return getOrderDocumentId({
+        event: params.get("event"),
+        tier: params.get("tier"),
+        priceGHS: Number(params.get("price")),
+        seller: params.get("seller"),
+        handover: params.get("handover"),
+        location: params.get("location"),
+        listingId: params.get("listingId")
+      });
     }
 
-    function readSavedOrders() {
+    async function readSavedOrders() {
       try {
-        const storedOrders = localStorage.getItem("tickitplug_orders_v1");
-        if (storedOrders === null) return {};
-
-        const parsedOrders = JSON.parse(storedOrders);
-        if (
-          !parsedOrders ||
-          typeof parsedOrders !== "object" ||
-          Array.isArray(parsedOrders) ||
-          Object.getPrototypeOf(parsedOrders) !== Object.prototype
-        ) {
-          throw new TypeError("Saved TickitPlug orders must be a plain object.");
-        }
-
-        return parsedOrders;
+        const snapshot = await getDocs(collection(db, "orders"));
+        const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
+        return Object.fromEntries(snapshot.docs.map((orderDoc) => {
+          const order = orderDoc.data();
+          if (
+            !order ||
+            typeof order !== "object" ||
+            Array.isArray(order) ||
+            !validStages.includes(order.stage)
+          ) {
+            throw new TypeError("Firestore contains an invalid order state.");
+          }
+          return [orderDoc.id, order];
+        }));
       } catch (error) {
-        console.warn("Could not read saved TickitPlug orders. Using an empty order list.", error);
-        return {};
+        console.error("Unable to read order states from Firestore.", error);
+        showToast("Ticket order status could not be loaded from Firestore.");
+        return null;
       }
     }
 
@@ -1420,12 +1435,22 @@
     }
 
     function renderListings() {
+      if (savedOrders === null) {
+        listingsContainer.innerHTML = "";
+        listingsCountEl.textContent = "";
+        emptyListingsEl.innerHTML = `
+          <h3>Ticket listings unavailable</h3>
+          <p>Ticket and order status could not be verified. Check your connection and database permissions.</p>
+        `;
+        emptyListingsEl.classList.add("visible");
+        return;
+      }
+
+      emptyListingsEl.innerHTML = emptyListingsMarkup;
       const filtered = activeEventListings.filter((item) => {
         if (currentHandoverFilter === "All") return true;
         return item.handoverMethod === currentHandoverFilter;
       });
-      const savedOrders = readSavedOrders();
-
       listingsContainer.innerHTML = "";
       listingsCountEl.textContent = `${filtered.length} listing${filtered.length === 1 ? "" : "s"} shown`;
 
@@ -1519,9 +1544,45 @@
       renderListings();
     });
 
-    // Initial Page Render
-    renderEventSummary();
-    renderListings();
+    async function refreshEventData() {
+      const refreshVersion = ++eventRefreshVersion;
+      const [listings, orders] = await Promise.all([readSavedListings(), readSavedOrders()]);
+      if (refreshVersion !== eventRefreshVersion) return;
+      if (listings === null || orders === null) {
+        savedOrders = null;
+        renderListings();
+        return;
+      }
+
+      savedUserListings = listings;
+      activeEvent = getSelectedEvent(savedUserListings);
+      activeEventListings = activeEvent.listings.concat(
+        getSavedListingsForEvent(activeEvent, savedUserListings)
+      );
+      savedOrders = orders;
+      renderEventSummary();
+      renderListings();
+    }
+
+    onSnapshot(
+      collection(db, "listings"),
+      () => { void refreshEventData(); },
+      (error) => {
+        console.error("Unable to monitor seller listings in Firestore.", error);
+        savedOrders = null;
+        renderListings();
+      }
+    );
+    onSnapshot(
+      collection(db, "orders"),
+      () => { void refreshEventData(); },
+      (error) => {
+        console.error("Unable to monitor order states in Firestore.", error);
+        savedOrders = null;
+        renderListings();
+      }
+    );
+    void refreshEventData();
   </script>
 </body>
 </html>
