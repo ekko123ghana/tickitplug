@@ -287,6 +287,16 @@
       display: none;
     }
 
+    .firebase-error {
+      padding: 12px 14px;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      background: #fef2f2;
+      color: #991b1b;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
     .pay-box {
       background: var(--primary-soft);
       border: 1px solid #ccebff;
@@ -613,6 +623,8 @@
   </header>
 
   <main class="main-container">
+    <div id="firebaseError" class="firebase-error hidden-block" role="alert"></div>
+
     <!-- Order Summary Card -->
     <section id="orderSummaryCard" class="card">
       <div class="card-header">
@@ -799,7 +811,21 @@
     &copy; 2026 TickitPlug &bull; Safe Fan-to-Fan Ticket Resale in Ghana
   </footer>
 
-  <script>
+  <script type="module">
+    import {
+      addDoc,
+      collection,
+      db,
+      doc,
+      getDoc,
+      getOrderDocumentId,
+      getDocs,
+      query,
+      runTransaction,
+      updateDoc,
+      where
+    } from "./firebase.js";
+
     function formatGHS(amount) {
       return "GHS " + Number(amount).toLocaleString("en-US");
     }
@@ -814,26 +840,28 @@
       })[ch]);
     }
 
-    // Read order details from URL params or use clean defaults
     const params = new URLSearchParams(window.location.search);
+    const allowedTiers = ["Regular Ticket", "VIP Ticket"];
+    const allowedHandoverOptions = ["Public Meetup", "Venue Gate"];
+    const parsedQty = Number(params.get("qty"));
+    const parsedPrice = Number(params.get("price"));
     const order = {
       event: params.get("event") || "Afro Future Festival 2026",
-      tier: params.get("tier") || "Regular Ticket",
-      qty: Number(params.get("qty")) || 1,
-      priceGHS: Number(params.get("price")) || 420,
+      tier: allowedTiers.includes(params.get("tier")) ? params.get("tier") : "Regular Ticket",
+      qty: Number.isInteger(parsedQty) && parsedQty > 0 ? parsedQty : 1,
+      priceGHS: Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : 420,
       seller: params.get("seller") || "Kwame A.",
-      handover: params.get("handover") || "Public Meetup",
-      location: params.get("location") || "A&C Mall, East Legon, Accra"
+      handover: allowedHandoverOptions.includes(params.get("handover"))
+        ? params.get("handover")
+        : "Public Meetup",
+      location: params.get("location") || "A&C Mall, East Legon, Accra",
+      listingId: params.get("listingId") || ""
     };
-    const ordersStorageKey = "tickitplug_orders_v1";
-    const orderStorageId = JSON.stringify([
-      order.event,
-      order.tier,
-      order.priceGHS,
-      order.seller,
-      order.handover,
-      order.location
-    ]);
+    const orderDocumentId = getOrderDocumentId(order);
+    const orderRef = doc(db, "orders", orderDocumentId);
+    const listingRef = order.listingId ? doc(db, "listings", order.listingId) : null;
+    const messagesRef = collection(db, "orders", orderDocumentId, "messages");
+    let reservationToken = params.get("reservationToken") || "";
 
     const totalGHS = order.priceGHS * order.qty;
 
@@ -892,71 +920,106 @@
     const releaseConfirmBox = document.getElementById("releaseConfirmBox");
     const cancelReleaseBtn = document.getElementById("cancelReleaseBtn");
     const finalReleaseBtn = document.getElementById("finalReleaseBtn");
+    const requestBuyBtn = document.getElementById("requestBuyBtn");
 
     let timerInterval = null;
     let secondsLeft = 10 * 60;
     let flowStage = "initial";
     let chatHistory = [];
+    let firestoreReady = false;
+    let requestInProgress = false;
+    const firebaseError = document.getElementById("firebaseError");
 
-    function readOrdersStore() {
-      try {
-        const storedOrders = localStorage.getItem(ordersStorageKey);
-        if (storedOrders === null) return {};
-
-        const parsedOrders = JSON.parse(storedOrders);
-        if (!parsedOrders || typeof parsedOrders !== "object" || Array.isArray(parsedOrders)) {
-          throw new Error("Saved TickitPlug orders must be an object.");
-        }
-
-        return parsedOrders;
-      } catch (error) {
-        console.error("Could not read saved TickitPlug orders.", error);
-        return {};
-      }
+    function showFirebaseError(message) {
+      firebaseError.textContent = message;
+      firebaseError.classList.remove("hidden-block");
     }
 
-    function saveOrderState() {
-      try {
-        const orders = readOrdersStore();
-        orders[orderStorageId] = {
-          stage: flowStage,
-          remainingSeconds: flowStage === "waiting" ? secondsLeft : null,
-          chatMessages: chatHistory
-        };
-        localStorage.setItem(ordersStorageKey, JSON.stringify(orders));
-      } catch (error) {
-        console.error("Could not save TickitPlug order state.", error);
-      }
+    function clearFirebaseError() {
+      firebaseError.classList.add("hidden-block");
     }
 
-    function readSavedOrderState() {
-      try {
-        const savedState = readOrdersStore()[orderStorageId];
-        if (savedState === undefined) return null;
+    async function readSavedOrderState() {
+      const orderSnapshot = await getDoc(orderRef);
+      if (!orderSnapshot.exists()) return null;
+      const savedState = orderSnapshot.data();
+      const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
 
-        const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
-        if (!savedState || typeof savedState !== "object" || !validStages.includes(savedState.stage)) {
-          throw new Error("Saved TickitPlug order has an invalid flow stage.");
-        }
-
-        if (
-          savedState.stage === "waiting" &&
-          (!Number.isInteger(savedState.remainingSeconds) ||
-            savedState.remainingSeconds < 0 ||
-            savedState.remainingSeconds > 10 * 60)
-        ) {
-          throw new Error("Saved TickitPlug order has invalid remaining time.");
-        }
-
-        if (!Array.isArray(savedState.chatMessages) || !savedState.chatMessages.every((message) => typeof message === "string")) {
-          throw new Error("Saved TickitPlug order has invalid chat messages.");
-        }
-
-        return savedState;
-      } catch (error) {
-        console.error("Could not read saved TickitPlug order state.", error);
-        return null;
+      if (
+        !savedState ||
+        typeof savedState !== "object" ||
+        !validStages.includes(savedState.stage)
+      ) {
+        throw new TypeError("Firestore contains an invalid order state.");
       }
+
+      if (savedState.listingId && savedState.listingId !== order.listingId) {
+        throw new TypeError("The saved order does not match this listing.");
+      }
+
+      let stage = savedState.stage;
+      let remainingSeconds = savedState.remainingSeconds;
+      if (stage === "waiting" && Number.isFinite(savedState.expiresAt)) {
+        remainingSeconds = Math.ceil((savedState.expiresAt - Date.now()) / 1000);
+      }
+      if (stage === "waiting" && Number.isInteger(remainingSeconds) && remainingSeconds <= 0) {
+        stage = "expired";
+        remainingSeconds = 0;
+      }
+      if (
+        stage === "waiting" &&
+        (!Number.isInteger(remainingSeconds) ||
+          remainingSeconds < 0 ||
+          remainingSeconds > 10 * 60)
+      ) {
+        throw new TypeError("Firestore contains an invalid confirmation timer.");
+      }
+
+      const activeStages = ["waiting", "confirmed", "paid", "completed"];
+      if (activeStages.includes(stage)) {
+        if (!savedState.reservationToken) {
+          await claimExistingOrder(stage);
+          savedState.reservationToken = reservationToken;
+        } else if (savedState.reservationToken !== reservationToken) {
+          return { unavailable: true };
+        }
+      }
+
+      let messages = [];
+      if (stage === "paid" || stage === "completed") {
+        const messagesSnapshot = await getDocs(query(
+          messagesRef,
+          where("orderId", "==", orderDocumentId)
+        ));
+        messages = messagesSnapshot.docs.map((messageDoc) => messageDoc.data());
+      }
+      if (messages.length === 0 && Array.isArray(savedState.chatMessages)) {
+        messages = savedState.chatMessages.map((text, index) => ({
+          orderId: orderDocumentId,
+          sender: "buyer",
+          text,
+          createdAt: Date.now() + index
+        }));
+      }
+      if (
+        !messages.every((message) =>
+          message &&
+          (message.sender === "buyer" || message.sender === "seller") &&
+          typeof message.text === "string" &&
+          Number.isFinite(Number(message.createdAt))
+        )
+      ) {
+        throw new TypeError("Firestore contains an invalid handover chat message.");
+      }
+      messages.sort((left, right) => Number(left.createdAt) - Number(right.createdAt));
+
+      return {
+        ...savedState,
+        stage,
+        persistedStage: savedState.stage,
+        remainingSeconds,
+        chatMessages: messages
+      };
     }
 
     function resetWaitingState() {
@@ -972,7 +1035,7 @@
       pickAnotherTicketLink.classList.add("hidden-block");
     }
 
-    function expireRequest() {
+    function showExpiredState() {
       clearInterval(timerInterval);
       timerInterval = null;
       secondsLeft = 0;
@@ -992,20 +1055,15 @@
       simulateExpiredBtn.classList.add("hidden-block");
       requestAgainBtn.classList.remove("hidden-block");
       pickAnotherTicketLink.classList.remove("hidden-block");
-      saveOrderState();
-    }
-
-    function showExpiredState() {
       waitingBlock.classList.remove("hidden-block");
       requestStartBlock.classList.add("hidden-block");
-      expireRequest();
     }
 
     function startCountdown(remainingSeconds) {
       clearInterval(timerInterval);
       secondsLeft = Number.isInteger(remainingSeconds) ? remainingSeconds : 10 * 60;
       if (secondsLeft <= 0) {
-        showExpiredState();
+        void expireRequest();
         return;
       }
 
@@ -1016,12 +1074,10 @@
         const secs = String(secondsLeft % 60).padStart(2, "0");
         countdownEl.textContent = `${mins}:${secs}`;
         if (secondsLeft <= 0) {
-          expireRequest();
+          void expireRequest();
           return;
         }
-        saveOrderState();
       }, 1000);
-      saveOrderState();
     }
 
     function showConfirmedState() {
@@ -1060,19 +1116,26 @@
     }
 
     function restoreChatMessages() {
-      chatHistory.forEach((text) => {
+      chatHistory.forEach((message) => {
         const bubble = document.createElement("div");
-        bubble.className = "chat-bubble chat-buyer";
-        bubble.innerHTML = `${escapeHTML(text)}<span class="chat-meta">You &bull; Just now</span>`;
+        bubble.className = message.sender === "seller"
+          ? "chat-bubble chat-seller"
+          : "chat-bubble chat-buyer";
+        const senderLabel = message.sender === "seller" ? order.seller : "You";
+        bubble.innerHTML = `${escapeHTML(message.text)}<span class="chat-meta">${escapeHTML(senderLabel)} &bull; ${new Date(Number(message.createdAt)).toLocaleString()}</span>`;
         chatMessages.appendChild(bubble);
       });
       chatMessages.scrollTop = chatMessages.scrollHeight;
     }
 
     function restoreOrderState(savedState) {
+      if (savedState && savedState.unavailable) {
+        requestBuyBtn.disabled = true;
+        showFirebaseError("This ticket is already reserved by another buyer or has been sold.");
+        return;
+      }
       if (!savedState) {
         flowStage = "initial";
-        saveOrderState();
         return;
       }
 
@@ -1090,6 +1153,12 @@
       } else if (flowStage === "expired") {
         resetWaitingState();
         showExpiredState();
+        if (
+          savedState.persistedStage === "waiting" &&
+          savedState.reservationToken === reservationToken
+        ) {
+          void persistOrderStage("expired").catch(handleOrderWriteError);
+        }
       } else if (flowStage === "confirmed") {
         showConfirmedState();
       } else if (flowStage === "paid") {
@@ -1099,99 +1168,442 @@
       }
     }
 
-    // Step 1: Buyer clicks Request to Buy
-    document.getElementById("requestBuyBtn").addEventListener("click", () => {
-      flowStage = "waiting";
+    const chatForm = document.getElementById("chatForm");
+    const chatInput = document.getElementById("chatInput");
+    const chatMessages = document.getElementById("chatMessages");
+
+    function normalizeOrderText(value) {
+      return typeof value === "string" ? value.trim().toLowerCase() : "";
+    }
+
+    function createReservationToken() {
+      if (reservationToken) return reservationToken;
+      if (!window.crypto || typeof window.crypto.randomUUID !== "function") {
+        throw reservationError("Secure browser support is required to reserve this ticket.");
+      }
+
+      reservationToken = window.crypto.randomUUID();
+      params.set("reservationToken", reservationToken);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("reservationToken", reservationToken);
+      window.history.replaceState(null, "", nextUrl.toString());
+      return reservationToken;
+    }
+
+    function reservationError(message) {
+      const error = new Error(message);
+      error.name = "ReservationError";
+      return error;
+    }
+
+    async function claimExistingOrder(stage) {
+      if (!listingRef) {
+        throw reservationError("This ticket does not have a Firestore listing.");
+      }
+      const token = createReservationToken();
+      const now = Date.now();
+
+      await runTransaction(db, async (transaction) => {
+        const orderSnapshot = await transaction.get(orderRef);
+        const listingSnapshot = await transaction.get(listingRef);
+        if (!orderSnapshot.exists() || !listingSnapshot.exists()) {
+          throw reservationError("The order or ticket listing is no longer available.");
+        }
+
+        const savedState = orderSnapshot.data();
+        const listing = listingSnapshot.data();
+        if (savedState.stage !== stage) {
+          throw reservationError("The order changed in another session. Refresh to see its current status.");
+        }
+        if (savedState.reservationToken && savedState.reservationToken !== token) {
+          throw reservationError("This ticket is already reserved by another buyer or has been sold.");
+        }
+        if (!validateListingForOrder(listing)) {
+          throw reservationError("The ticket details have changed. Return to the event and choose an available listing.");
+        }
+
+        const lockOwner = listing.reservationToken;
+        const lockExpiry = Number(listing.reservedUntil);
+        const lockIsActive =
+          typeof lockOwner === "string" &&
+          lockOwner.length > 0 &&
+          (listing.reservedUntil === null ||
+            listing.reservedUntil === undefined ||
+            !Number.isFinite(lockExpiry) ||
+            lockExpiry > now);
+        if (lockIsActive && lockOwner !== token) {
+          throw reservationError("This ticket is already reserved by another buyer or has been sold.");
+        }
+
+        let expiresAt = null;
+        if (stage === "waiting") {
+          expiresAt = Number.isFinite(savedState.expiresAt)
+            ? savedState.expiresAt
+            : now + Math.max(0, Number(savedState.remainingSeconds) || 0) * 1000;
+          if (expiresAt <= now) {
+            throw reservationError("The seller confirmation window has expired.");
+          }
+        }
+
+        transaction.update(orderRef, {
+          reservationToken: token,
+          updatedAt: now,
+          ...(stage === "waiting" ? { expiresAt } : {})
+        });
+        transaction.update(listingRef, {
+          reservationToken: token,
+          reservedUntil: expiresAt,
+          reservedQty: order.qty,
+          ...(stage === "completed" ? { sold: true } : {})
+        });
+      });
+    }
+
+    function validateListingForOrder(listing) {
+      const listingSeller =
+        typeof listing.seller === "string" && listing.seller.trim()
+          ? listing.seller.trim()
+          : "You";
+      return (
+        normalizeOrderText(listing.eventName) === normalizeOrderText(order.event) &&
+        normalizeOrderText(listing.ticketTier) === normalizeOrderText(order.tier) &&
+        normalizeOrderText(listing.handoverMethod) === normalizeOrderText(order.handover) &&
+        normalizeOrderText(listing.location) === normalizeOrderText(order.location) &&
+        normalizeOrderText(listingSeller) === normalizeOrderText(order.seller) &&
+        Number(listing.priceGHS) === order.priceGHS &&
+        Number.isInteger(Number(listing.qty)) &&
+        Number(listing.qty) >= order.qty
+      );
+    }
+
+    async function reserveListing() {
+      if (!listingRef) {
+        throw reservationError("This ticket does not have a Firestore listing and cannot be reserved.");
+      }
+      const token = createReservationToken();
+      const now = Date.now();
+      const expiresAt = now + 10 * 60 * 1000;
+
+      return runTransaction(db, async (transaction) => {
+        const listingSnapshot = await transaction.get(listingRef);
+        const orderSnapshot = await transaction.get(orderRef);
+        if (!listingSnapshot.exists()) {
+          throw reservationError("This listing is no longer available.");
+        }
+
+        const listing = listingSnapshot.data();
+        if (!validateListingForOrder(listing)) {
+          throw reservationError("The ticket details have changed. Return to the event and choose an available listing.");
+        }
+        if (listing.sold === true) {
+          throw reservationError("This ticket has already been sold.");
+        }
+
+        const existingOrder = orderSnapshot.exists() ? orderSnapshot.data() : null;
+        if (
+          existingOrder &&
+          (existingOrder.stage === "paid" || existingOrder.stage === "completed")
+        ) {
+          throw reservationError("This ticket has already been sold.");
+        }
+
+        const lockOwner = listing.reservationToken;
+        const lockExpiry = Number(listing.reservedUntil);
+        const lockIsActive =
+          typeof lockOwner === "string" &&
+          lockOwner.length > 0 &&
+          (listing.reservedUntil === null ||
+            listing.reservedUntil === undefined ||
+            !Number.isFinite(lockExpiry) ||
+            lockExpiry > now);
+        if (lockIsActive && lockOwner !== token) {
+          throw reservationError("Another buyer is already reserving this ticket. Try again if their request expires.");
+        }
+
+        if (
+          existingOrder &&
+          existingOrder.stage === "waiting" &&
+          existingOrder.reservationToken === token &&
+          Number.isFinite(existingOrder.expiresAt) &&
+          existingOrder.expiresAt > now
+        ) {
+          return Math.ceil((existingOrder.expiresAt - now) / 1000);
+        }
+        if (existingOrder && existingOrder.stage === "confirmed") {
+          throw reservationError("The seller has already confirmed this request.");
+        }
+
+        const orderState = {
+          event: order.event,
+          tier: order.tier,
+          qty: order.qty,
+          priceGHS: order.priceGHS,
+          seller: order.seller,
+          handover: order.handover,
+          location: order.location,
+          listingId: order.listingId,
+          reservationToken: token,
+          stage: "waiting",
+          remainingSeconds: 10 * 60,
+          expiresAt,
+          updatedAt: now
+        };
+        transaction.set(orderRef, orderState, { merge: true });
+        transaction.update(listingRef, {
+          reservationToken: token,
+          reservedUntil: expiresAt,
+          reservedQty: order.qty
+        });
+        return 10 * 60;
+      });
+    }
+
+    async function persistOrderStage(nextStage) {
+      if (!listingRef) {
+        throw reservationError("This ticket does not have a Firestore listing.");
+      }
+      const now = Date.now();
+
+      return runTransaction(db, async (transaction) => {
+        const orderSnapshot = await transaction.get(orderRef);
+        const listingSnapshot = await transaction.get(listingRef);
+        if (!orderSnapshot.exists() || !listingSnapshot.exists()) {
+          throw reservationError("The order or ticket listing is no longer available.");
+        }
+        const savedState = orderSnapshot.data();
+        const listing = listingSnapshot.data();
+        if (savedState.reservationToken !== reservationToken) {
+          throw reservationError("This request is no longer active in this browser.");
+        }
+
+        const allowedTransitions = {
+          initial: ["waiting"],
+          waiting: ["initial", "expired", "confirmed"],
+          expired: ["waiting"],
+          confirmed: ["paid"],
+          paid: ["completed"],
+          completed: []
+        };
+        if (!allowedTransitions[savedState.stage] || !allowedTransitions[savedState.stage].includes(nextStage)) {
+          throw reservationError("The order changed in another session. Refresh to see its current status.");
+        }
+        if (
+          nextStage === "confirmed" &&
+          (!Number.isFinite(savedState.expiresAt) || savedState.expiresAt <= now)
+        ) {
+          throw reservationError("The seller confirmation window has expired.");
+        }
+
+        const updates = {
+          stage: nextStage,
+          updatedAt: now,
+          remainingSeconds: nextStage === "waiting"
+            ? Math.max(0, Math.ceil((savedState.expiresAt - now) / 1000))
+            : null
+        };
+        if (nextStage === "initial" || nextStage === "expired") {
+          updates.expiresAt = null;
+        }
+        transaction.update(orderRef, updates);
+
+        if (
+          (nextStage === "initial" || nextStage === "expired") &&
+          listing.reservationToken === reservationToken
+        ) {
+          transaction.update(listingRef, {
+            reservationToken: null,
+            reservedUntil: null,
+            reservedQty: 0
+          });
+        } else if (nextStage === "confirmed" || nextStage === "paid") {
+          transaction.update(listingRef, { reservedUntil: null });
+        } else if (nextStage === "completed") {
+          transaction.update(listingRef, { sold: true, reservedUntil: null });
+        }
+        return true;
+      });
+    }
+
+    function showWaitingState() {
       resetWaitingState();
       requestStartBlock.classList.add("hidden-block");
       waitingBlock.classList.remove("hidden-block");
       sellerStatusPill.className = "status-pill status-waiting";
       sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Waiting for Seller';
-      startCountdown();
-    });
+    }
 
-    requestAgainBtn.addEventListener("click", () => {
-      flowStage = "waiting";
-      resetWaitingState();
-      sellerStatusPill.className = "status-pill status-waiting";
-      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Waiting for Seller';
-      startCountdown();
-    });
+    function handleOrderWriteError(error) {
+      console.error("Could not save the order state to Firestore.", error);
+      const message = error && error.name === "ReservationError"
+        ? error.message
+        : "Order progress could not be saved to Firestore. Check your connection and database permissions.";
+      showFirebaseError(message);
+    }
 
-    simulateExpiredBtn.addEventListener("click", () => {
-      expireRequest();
-    });
-
-    // Cancel Request
-    cancelRequestBtn.addEventListener("click", () => {
+    async function expireRequest() {
+      if (flowStage !== "waiting") return;
       clearInterval(timerInterval);
       timerInterval = null;
-      waitingBlock.classList.add("hidden-block");
-      requestStartBlock.classList.remove("hidden-block");
-      sellerStatusPill.className = "status-pill status-neutral";
-      sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Not Requested';
-      flowStage = "initial";
-      resetWaitingState();
-      saveOrderState();
-    });
+      secondsLeft = 0;
+      try {
+        await persistOrderStage("expired");
+        showExpiredState();
+        clearFirebaseError();
+      } catch (error) {
+        flowStage = "expired";
+        showExpiredState();
+        handleOrderWriteError(error);
+      }
+    }
 
-    // Simulate Seller Confirmed -> Unlocks Step 2 (Pay)
-    document.getElementById("simulateConfirmBtn").addEventListener("click", () => {
+    async function beginRequest() {
+      if (!firestoreReady || requestInProgress) return;
+      requestInProgress = true;
+      requestBuyBtn.disabled = true;
+      requestAgainBtn.disabled = true;
+      try {
+        const remainingSeconds = await reserveListing();
+        flowStage = "waiting";
+        showWaitingState();
+        startCountdown(remainingSeconds);
+        clearFirebaseError();
+      } catch (error) {
+        console.error("Could not reserve the ticket in Firestore.", error);
+        const message = error && error.name === "ReservationError"
+          ? error.message
+          : "This ticket could not be reserved. Check your connection and database permissions.";
+        showFirebaseError(message);
+      } finally {
+        requestInProgress = false;
+        requestBuyBtn.disabled = false;
+        requestAgainBtn.disabled = false;
+      }
+    }
+
+    requestBuyBtn.disabled = true;
+    requestBuyBtn.addEventListener("click", () => { void beginRequest(); });
+    requestAgainBtn.addEventListener("click", () => { void beginRequest(); });
+    simulateExpiredBtn.addEventListener("click", () => { void expireRequest(); });
+
+    cancelRequestBtn.addEventListener("click", async () => {
       clearInterval(timerInterval);
       timerInterval = null;
-      flowStage = "confirmed";
-      showConfirmedState();
-      saveOrderState();
+      try {
+        await persistOrderStage("initial");
+        flowStage = "initial";
+        waitingBlock.classList.add("hidden-block");
+        requestStartBlock.classList.remove("hidden-block");
+        sellerStatusPill.className = "status-pill status-neutral";
+        sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Not Requested';
+        resetWaitingState();
+        clearFirebaseError();
+      } catch (error) {
+        handleOrderWriteError(error);
+      }
     });
 
-    // Step 2: Buyer Pays -> Holds funds & Unlocks Step 3 (Meetup & Chat)
-    document.getElementById("payNowBtn").addEventListener("click", () => {
-      flowStage = "paid";
-      showPaidState();
-      saveOrderState();
+    simulateConfirmBtn.addEventListener("click", async () => {
+      try {
+        await persistOrderStage("confirmed");
+        clearInterval(timerInterval);
+        timerInterval = null;
+        flowStage = "confirmed";
+        showConfirmedState();
+        clearFirebaseError();
+      } catch (error) {
+        handleOrderWriteError(error);
+      }
     });
 
-    // Quick Chat Prototype
-    const chatForm = document.getElementById("chatForm");
-    const chatInput = document.getElementById("chatInput");
-    const chatMessages = document.getElementById("chatMessages");
+    document.getElementById("payNowBtn").addEventListener("click", async () => {
+      try {
+        await persistOrderStage("paid");
+        flowStage = "paid";
+        showPaidState();
+        clearFirebaseError();
+      } catch (error) {
+        handleOrderWriteError(error);
+      }
+    });
 
-    chatForm.addEventListener("submit", (e) => {
-      e.preventDefault();
+    chatForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
       const text = chatInput.value.trim();
       if (!text) return;
+      if (flowStage !== "paid" && flowStage !== "completed") {
+        showFirebaseError("Handover chat is available after payment is held.");
+        return;
+      }
 
-      const bubble = document.createElement("div");
-      bubble.className = "chat-bubble chat-buyer";
-      bubble.innerHTML = `${escapeHTML(text)}<span class="chat-meta">You &bull; Just now</span>`;
-      chatMessages.appendChild(bubble);
-      chatHistory.push(text);
-      chatInput.value = "";
-      chatMessages.scrollTop = chatMessages.scrollHeight;
-      saveOrderState();
+      const message = {
+        orderId: orderDocumentId,
+        sender: "buyer",
+        text,
+        createdAt: Date.now()
+      };
+      try {
+        await addDoc(messagesRef, message);
+        chatHistory.push(message);
+        const bubble = document.createElement("div");
+        bubble.className = "chat-bubble chat-buyer";
+        bubble.innerHTML = `${escapeHTML(text)}<span class="chat-meta">You &bull; ${new Date(message.createdAt).toLocaleString()}</span>`;
+        chatMessages.appendChild(bubble);
+        chatInput.value = "";
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        try {
+          await updateDoc(orderRef, {
+            lastMessageAt: message.createdAt,
+            updatedAt: message.createdAt
+          });
+          clearFirebaseError();
+        } catch (error) {
+          console.error("The chat message was saved, but its order timestamp could not be updated.", error);
+          showFirebaseError("Your message was saved, but the order status could not be updated.");
+        }
+      } catch (error) {
+        console.error("Could not save the handover chat message to Firestore.", error);
+        showFirebaseError("Your message could not be saved to Firestore. Check your connection and database permissions.");
+      }
     });
 
-    // Step 3: Show inline confirmation before releasing payout
     confirmReceiptBtn.addEventListener("click", () => {
       confirmReceiptBtn.classList.add("hidden-block");
       releaseConfirmBox.classList.remove("hidden-block");
     });
 
-    // Go back if tapped by mistake
     cancelReleaseBtn.addEventListener("click", () => {
       releaseConfirmBox.classList.add("hidden-block");
       confirmReceiptBtn.classList.remove("hidden-block");
     });
 
-    // Final release
-    finalReleaseBtn.addEventListener("click", () => {
-      flowStage = "completed";
-      saveOrderState();
-      showCompletedState();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    finalReleaseBtn.addEventListener("click", async () => {
+      try {
+        await persistOrderStage("completed");
+        flowStage = "completed";
+        showCompletedState();
+        clearFirebaseError();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (error) {
+        handleOrderWriteError(error);
+      }
     });
 
-    restoreOrderState(readSavedOrderState());
+    async function initializeCheckout() {
+      try {
+        showFirebaseError("Loading order status...");
+        const savedState = await readSavedOrderState();
+        firestoreReady = true;
+        restoreOrderState(savedState);
+        if (!(savedState && savedState.unavailable)) clearFirebaseError();
+        requestBuyBtn.disabled = Boolean(savedState && savedState.unavailable);
+      } catch (error) {
+        console.error("Could not load the order state from Firestore.", error);
+        showFirebaseError("Order progress could not be loaded from Firestore. Check your connection and database permissions.");
+        requestBuyBtn.disabled = true;
+      }
+    }
+
+    void initializeCheckout();
   </script>
 </body>
 </html>
