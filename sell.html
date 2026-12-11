@@ -1065,7 +1065,19 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script>
+  <script type="module">
+    import {
+      addDoc,
+      collection,
+      db,
+      deleteDoc,
+      doc,
+      getDocs,
+      getOrderDocumentId,
+      onSnapshot,
+      updateDoc
+    } from "./firebase.js";
+
     const sampleEvents = [
       {
         id: 1,
@@ -1163,11 +1175,9 @@
     const toastEl = document.getElementById("toast");
     const activeListingsList = document.getElementById("activeListingsList");
 
-    const userListingsStorageKey = "tickitplug_user_listings_v1";
-    const legacyListingsStorageKey = "tickitplug_listings_v1";
-    const ordersStorageKey = "tickitplug_orders_v1";
     let pendingListing = null;
     let pendingListingSaved = false;
+    let activeListingsRenderVersion = 0;
 
     let toastTimeout;
     function showToast(message) {
@@ -1177,10 +1187,6 @@
       toastTimeout = setTimeout(() => {
         toastEl.classList.remove("show");
       }, 4200);
-    }
-
-    function createListingId() {
-      return `seller-listing-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     }
 
     function isManageableListing(listing) {
@@ -1201,91 +1207,44 @@
         Number.isFinite(priceGHS) &&
         priceGHS > 0 &&
         Number.isFinite(gateGHS) &&
-        gateGHS > 0
+        gateGHS > 0 &&
+        priceGHS <= gateGHS
       );
     }
 
-    function writeSellerListings(listings) {
+    async function readSellerListings() {
       try {
-        const serializedListings = JSON.stringify(listings);
-        const legacyListings = localStorage.getItem(legacyListingsStorageKey);
-        localStorage.setItem(userListingsStorageKey, serializedListings);
-        if (legacyListings !== null) {
-          localStorage.setItem(legacyListingsStorageKey, serializedListings);
-        }
-        return true;
+        const snapshot = await getDocs(collection(db, "listings"));
+        return snapshot.docs.map((listingDoc) => ({
+          ...listingDoc.data(),
+          listingId: listingDoc.id
+        }));
       } catch (error) {
-        console.error("Unable to update saved listings in localStorage.", error);
-        showToast("Your listings could not be updated. Check browser storage and try again.");
-        return false;
-      }
-    }
-
-    function readSellerListings() {
-      try {
-        let storedListings = localStorage.getItem(userListingsStorageKey);
-        let migratingLegacyListings = false;
-        if (storedListings === null) {
-          storedListings = localStorage.getItem(legacyListingsStorageKey);
-          migratingLegacyListings = storedListings !== null;
-        }
-        if (storedListings === null) return [];
-
-        const parsedListings = JSON.parse(storedListings);
-        if (!Array.isArray(parsedListings)) {
-          throw new TypeError("Saved listings must be an array.");
-        }
-
-        const listingIds = new Set();
-        let addedListingIds = false;
-        const listings = parsedListings.map((listing) => {
-          if (!listing || typeof listing !== "object" || Array.isArray(listing)) return listing;
-
-          const currentId = listing.listingId;
-          if (
-            typeof currentId === "string" &&
-            /^[A-Za-z0-9_-]+$/.test(currentId) &&
-            !listingIds.has(currentId)
-          ) {
-            listingIds.add(currentId);
-            return listing;
-          }
-
-          let newId = createListingId();
-          while (listingIds.has(newId)) newId = createListingId();
-          listingIds.add(newId);
-          addedListingIds = true;
-          return { ...listing, listingId: newId };
-        });
-
-        if ((migratingLegacyListings || addedListingIds) && !writeSellerListings(listings)) {
-          return null;
-        }
-        return listings;
-      } catch (error) {
-        console.error("Unable to read saved listings from localStorage.", error);
-        showToast("Saved listings could not be loaded from this browser.");
+        console.error("Unable to read seller listings from Firestore.", error);
+        showToast("Listings could not be loaded from Firestore. Check your connection and database permissions.");
         return null;
       }
     }
 
-    function readOrdersStore() {
+    async function readOrdersStore() {
       try {
-        const storedOrders = localStorage.getItem(ordersStorageKey);
-        if (storedOrders === null) return {};
-
-        const orders = JSON.parse(storedOrders);
-        if (
-          !orders ||
-          typeof orders !== "object" ||
-          Array.isArray(orders) ||
-          Object.getPrototypeOf(orders) !== Object.prototype
-        ) {
-          throw new TypeError("Saved orders must be a plain object.");
-        }
-        return orders;
+        const snapshot = await getDocs(collection(db, "orders"));
+        const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
+        return Object.fromEntries(snapshot.docs.map((orderDoc) => {
+          const order = orderDoc.data();
+          if (
+            !order ||
+            typeof order !== "object" ||
+            Array.isArray(order) ||
+            !validStages.includes(order.stage)
+          ) {
+            throw new TypeError("Firestore contains an invalid order state.");
+          }
+          return [orderDoc.id, order];
+        }));
       } catch (error) {
-        console.error("Unable to read order status from localStorage.", error);
+        console.error("Unable to read order states from Firestore.", error);
+        showToast("Order status could not be loaded from Firestore. Listing changes are disabled.");
         return null;
       }
     }
@@ -1296,16 +1255,25 @@
         typeof listing.seller === "string" && listing.seller.trim()
           ? listing.seller.trim()
           : "You";
-      const orderId = JSON.stringify([
-        listing.eventName,
+      const orderId = getOrderDocumentId({
+        event: listing.eventName,
         tier,
-        Number(listing.priceGHS),
+        priceGHS: Number(listing.priceGHS),
         seller,
-        listing.handoverMethod,
-        listing.location.trim()
-      ]);
+        handover: listing.handoverMethod,
+        location: listing.location.trim(),
+        listingId: listing.listingId
+      });
       const savedOrder = orders[orderId];
-      return savedOrder && typeof savedOrder === "object" ? savedOrder.stage : null;
+      if (!savedOrder || typeof savedOrder !== "object") return null;
+      if (
+        savedOrder.stage === "waiting" &&
+        Number.isFinite(savedOrder.expiresAt) &&
+        savedOrder.expiresAt <= Date.now()
+      ) {
+        return "expired";
+      }
+      return savedOrder.stage;
     }
 
     function hasActiveOrder(stage) {
@@ -1320,7 +1288,7 @@
       };
     }
 
-    function savePendingListing() {
+    async function savePendingListing() {
       if (pendingListingSaved) return true;
       if (!pendingListing) {
         showToast("Your listing preview is unavailable. Please review your listing again.");
@@ -1328,33 +1296,29 @@
       }
 
       try {
-        const listings = readSellerListings();
-        if (!Array.isArray(listings)) throw new TypeError("Saved listings could not be loaded.");
-
-        listings.push({
+        await addDoc(collection(db, "listings"), {
           ...pendingListing,
-          listingId: createListingId(),
           createdAt: new Date().toISOString()
         });
-        if (!writeSellerListings(listings)) return false;
         pendingListingSaved = true;
-        renderActiveListings();
+        await renderActiveListings();
         return true;
       } catch (error) {
-        console.error("Unable to save the listing to localStorage.", error);
-        showToast("Your listing could not be saved. Check browser storage and try again.");
+        console.error("Unable to save the listing to Firestore.", error);
+        showToast("Your ticket listing could not be saved. Check your connection and database permissions.");
         return false;
       }
     }
 
-    function renderActiveListings() {
-      const listings = readSellerListings();
+    async function renderActiveListings() {
+      const renderVersion = ++activeListingsRenderVersion;
+      const [listings, orders] = await Promise.all([readSellerListings(), readOrdersStore()]);
+      if (renderVersion !== activeListingsRenderVersion) return;
       if (listings === null) {
-        activeListingsList.innerHTML = '<p class="active-listings-empty">Saved listings could not be loaded from this browser.</p>';
+        activeListingsList.innerHTML = '<p class="active-listings-empty">Saved listings could not be loaded from Firestore.</p>';
         return;
       }
 
-      const orders = readOrdersStore();
       const activeListings = listings
         .filter(isManageableListing)
         .map((listing) => ({
@@ -1370,14 +1334,12 @@
 
       activeListingsList.innerHTML = activeListings.map(({ listing, orderStage }) => {
         const payout = calculateListingPayout(listing.priceGHS);
-        const storageUnavailable = orders === null;
-        const locked = storageUnavailable || hasActiveOrder(orderStage);
+        const orderStatusUnavailable = orders === null;
+        const locked = orderStatusUnavailable || hasActiveOrder(orderStage);
         const listingId = escapeHTML(listing.listingId);
         const editId = `listing-price-${listingId}`;
         const errorId = `listing-price-error-${listingId}`;
-        const feeId = `listing-edit-fee-${listingId}`;
-        const payoutId = `listing-edit-payout-${listingId}`;
-        const lockNote = storageUnavailable
+        const lockNote = orderStatusUnavailable
           ? "Order status could not be verified. Listing changes are disabled."
           : "Editing and deleting are disabled while a buyer's order is active.";
 
@@ -1389,7 +1351,7 @@
                 <span class="active-listing-tier">${escapeHTML(listing.ticketTier)}</span>
               </div>
               <span class="active-listing-badge ${locked ? "locked" : ""}">
-                ${locked ? (storageUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
+                ${locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
               </span>
             </div>
             <div class="active-listing-details">
@@ -1422,8 +1384,8 @@
                 <div id="${errorId}" class="error-text listing-edit-error"></div>
               </div>
               <p class="listing-edit-payout">
-                Seller fee (10%): <span id="${feeId}">GHS ${formatAmount(payout.sellerFeeGHS)}</span>
-                Net payout (90%): <span id="${payoutId}">GHS ${formatAmount(payout.netPayoutGHS)}</span>
+                Seller fee (10%): <span class="listing-edit-fee">GHS ${formatAmount(payout.sellerFeeGHS)}</span>
+                Net payout (90%): <span class="listing-edit-net">GHS ${formatAmount(payout.netPayoutGHS)}</span>
               </p>
               <div class="active-listing-actions">
                 <button type="button" class="btn btn-primary save-price-btn">Save Price</button>
@@ -1440,8 +1402,8 @@
         const editPanel = card.querySelector(".listing-price-edit");
         const editInput = card.querySelector(".listing-edit-price");
         const editError = card.querySelector(".listing-edit-error");
-        const editPayoutFee = card.querySelector(`#listing-edit-fee-${listingId}`);
-        const editPayoutNet = card.querySelector(`#listing-edit-payout-${listingId}`);
+        const editPayoutFee = card.querySelector(".listing-edit-fee");
+        const editPayoutNet = card.querySelector(".listing-edit-net");
 
         function validateEditedPrice() {
           const rawPrice = editInput.value.trim();
@@ -1474,18 +1436,18 @@
           editError.textContent = "";
           editError.classList.remove("visible");
         });
-        card.querySelector(".save-price-btn").addEventListener("click", () => {
+        card.querySelector(".save-price-btn").addEventListener("click", async () => {
           if (!validateEditedPrice()) return;
 
-          const currentListings = readSellerListings();
+          const currentListings = await readSellerListings();
           if (currentListings === null) return;
           const currentListing = currentListings.find((item) => item.listingId === listingId);
           if (!currentListing || !isManageableListing(currentListing)) {
             showToast("This listing could not be found. Refresh the page and try again.");
-            renderActiveListings();
+            await renderActiveListings();
             return;
           }
-          const currentOrders = readOrdersStore();
+          const currentOrders = await readOrdersStore();
           if (currentOrders === null) {
             editError.textContent = "Order status could not be verified. Listing changes are disabled.";
             editError.classList.add("visible");
@@ -1493,7 +1455,7 @@
           }
           if (hasActiveOrder(getOrderStageForListing(currentListing, currentOrders))) {
             showToast("This listing is locked during an active order.");
-            renderActiveListings();
+            await renderActiveListings();
             return;
           }
           if (Number(editInput.value) > Number(currentListing.gateGHS)) {
@@ -1502,49 +1464,59 @@
             return;
           }
 
-          currentListing.priceGHS = Number(editInput.value);
-          if (!writeSellerListings(currentListings)) return;
-          showToast("Asking price updated.");
-          renderActiveListings();
+          try {
+            await updateDoc(doc(db, "listings", listingId), {
+              priceGHS: Number(editInput.value),
+              updatedAt: new Date().toISOString()
+            });
+            showToast("Asking price updated.");
+            await renderActiveListings();
+          } catch (error) {
+            console.error("Unable to update the ticket price in Firestore.", error);
+            showToast("The ticket price could not be updated. Check your connection and database permissions.");
+          }
         });
-        card.querySelector(".delete-listing-btn").addEventListener("click", () => {
-          const currentOrders = readOrdersStore();
+        card.querySelector(".delete-listing-btn").addEventListener("click", async () => {
+          const currentOrders = await readOrdersStore();
           if (currentOrders === null) {
             showToast("Order status could not be verified. Listing changes are disabled.");
-            renderActiveListings();
+            await renderActiveListings();
             return;
           }
           if (hasActiveOrder(getOrderStageForListing(listing, currentOrders))) {
             showToast("This listing is locked during an active order.");
-            renderActiveListings();
+            await renderActiveListings();
             return;
           }
           if (!window.confirm(`Delete your listing for ${listing.eventName}?`)) return;
 
-          const latestOrders = readOrdersStore();
-          const currentListings = readSellerListings();
+          const latestOrders = await readOrdersStore();
+          const currentListings = await readSellerListings();
           if (latestOrders === null || currentListings === null) {
-            showToast("Listing changes are disabled because saved data could not be verified.");
-            renderActiveListings();
+            showToast("Listing changes are disabled because Firestore data could not be verified.");
+            await renderActiveListings();
             return;
           }
           const currentListing = currentListings.find((item) => item.listingId === listingId);
           if (!currentListing || !isManageableListing(currentListing)) {
             showToast("This listing could not be found. Refresh the page and try again.");
-            renderActiveListings();
+            await renderActiveListings();
             return;
           }
           if (hasActiveOrder(getOrderStageForListing(currentListing, latestOrders))) {
             showToast("This listing is locked during an active order.");
-            renderActiveListings();
+            await renderActiveListings();
             return;
           }
 
-          const listingIndex = currentListings.findIndex((item) => item.listingId === listingId);
-          currentListings.splice(listingIndex, 1);
-          if (!writeSellerListings(currentListings)) return;
-          showToast("Ticket listing deleted.");
-          renderActiveListings();
+          try {
+            await deleteDoc(doc(db, "listings", listingId));
+            showToast("Ticket listing deleted.");
+            await renderActiveListings();
+          } catch (error) {
+            console.error("Unable to delete the ticket listing from Firestore.", error);
+            showToast("The ticket listing could not be deleted. Check your connection and database permissions.");
+          }
         });
       });
     }
@@ -1563,8 +1535,8 @@
         window.scrollTo({ top: 0, behavior: "smooth" });
       });
 
-      confirmationActions.querySelector("#confirmPublishBtn").addEventListener("click", () => {
-        if (!savePendingListing()) return;
+      confirmationActions.querySelector("#confirmPublishBtn").addEventListener("click", async () => {
+        if (!(await savePendingListing())) return;
 
         confirmationHeading.textContent = "Listing Published!";
         confirmationSubtitle.textContent = "Your ticket listing is now live.";
@@ -1802,17 +1774,6 @@
       radio.addEventListener("change", updateHandoverUI);
     });
 
-    window.addEventListener("storage", (event) => {
-      if (
-        event.key === null ||
-        event.key === userListingsStorageKey ||
-        event.key === legacyListingsStorageKey ||
-        event.key === ordersStorageKey
-      ) {
-        renderActiveListings();
-      }
-    });
-
     [newEventName, newEventDate, newEventVenue, handoverLocation].forEach((input) => {
       input.addEventListener("input", () => {
         input.classList.remove("invalid");
@@ -1975,7 +1936,23 @@
     closeEventDropdown();
     updateHandoverUI();
     updatePayoutBreakdown();
-    renderActiveListings();
+    onSnapshot(
+      collection(db, "listings"),
+      () => { void renderActiveListings(); },
+      (error) => {
+        console.error("Unable to monitor seller listings in Firestore.", error);
+        activeListingsList.innerHTML = '<p class="active-listings-empty">Listings could not be loaded from Firestore. Check your connection and database permissions.</p>';
+      }
+    );
+    onSnapshot(
+      collection(db, "orders"),
+      () => { void renderActiveListings(); },
+      (error) => {
+        console.error("Unable to monitor order states in Firestore.", error);
+        showToast("Order status could not be verified. Listing changes are disabled.");
+      }
+    );
+    void renderActiveListings();
   </script>
 </body>
 </html>
