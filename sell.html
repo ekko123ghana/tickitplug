@@ -127,7 +127,7 @@
       border: 1px solid var(--border);
       border-radius: 16px;
       box-shadow: var(--shadow-sm);
-      overflow: hidden;
+      overflow: visible;
     }
 
     .card-header {
@@ -887,6 +887,7 @@
               />
               <div id="eventDropdownList" class="event-dropdown-list" role="listbox"></div>
             </div>
+            <button type="button" id="quickAddNewEventBtn" style="margin-top: 8px; background: none; border: none; color: var(--primary-hover); font-size: 0.85rem; font-weight: 700; cursor: pointer; padding: 0;">+ Can't find your event? Add a new event</button>
             <div id="eventPreviewStrip" class="event-preview-strip"></div>
             <div id="eventError" class="error-text">Please select an event or add a new event.</div>
           </div>
@@ -1730,6 +1731,7 @@
       }
     }
 
+    document.getElementById("quickAddNewEventBtn").addEventListener("click", selectNewEvent);
     eventSearchInput.addEventListener("focus", renderEventDropdown);
     eventSearchInput.addEventListener("input", () => {
       selectedEventId = "";
