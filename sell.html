@@ -611,6 +611,184 @@
       text-align: right;
     }
 
+    .active-listings-section {
+      margin-top: 20px;
+    }
+
+    .active-listings-section .card-header h2 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 4px;
+    }
+
+    .active-listings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .active-listing-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: var(--surface);
+    }
+
+    .active-listing-header,
+    .active-listing-actions,
+    .active-listing-payout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .active-listing-header {
+      align-items: flex-start;
+      margin-bottom: 12px;
+    }
+
+    .active-listing-title {
+      font-size: 1rem;
+      font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+
+    .active-listing-tier {
+      color: var(--text-muted);
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .active-listing-badge {
+      flex-shrink: 0;
+      border-radius: 999px;
+      background: var(--success-soft);
+      color: var(--success-text);
+      padding: 5px 9px;
+      font-size: 0.74rem;
+      font-weight: 800;
+    }
+
+    .active-listing-badge.locked {
+      background: #fff7ed;
+      color: #9a3412;
+    }
+
+    .active-listing-details {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .active-listing-detail {
+      min-width: 0;
+      border-radius: 8px;
+      background: var(--bg);
+      padding: 9px 10px;
+    }
+
+    .active-listing-detail-label {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      margin-bottom: 2px;
+    }
+
+    .active-listing-detail-value {
+      display: block;
+      font-size: 0.88rem;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .active-listing-payout {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      color: var(--success-text);
+      font-size: 0.84rem;
+    }
+
+    .active-listing-actions {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .active-listing-actions .btn {
+      width: auto;
+      padding: 9px 15px;
+      font-size: 0.88rem;
+    }
+
+    .active-listing-actions .btn-danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid #fecaca;
+    }
+
+    .active-listing-actions .btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    .active-listing-lock-note,
+    .active-listings-empty {
+      border-radius: 9px;
+      background: #fff7ed;
+      color: #9a3412;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .active-listings-empty {
+      background: var(--primary-soft);
+      color: #075985;
+    }
+
+    .listing-price-edit {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+    }
+
+    .listing-price-edit.visible {
+      display: block;
+    }
+
+    .listing-price-edit .form-section {
+      margin-bottom: 8px;
+    }
+
+    .listing-edit-payout {
+      margin: 8px 0;
+      color: var(--success-text);
+      font-size: 0.84rem;
+      font-weight: 700;
+    }
+
+    .listing-price-edit .error-text {
+      margin-bottom: 8px;
+    }
+
+    @media (max-width: 420px) {
+      .active-listing-details {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (min-width: 640px) {
+      .active-listings-section .card-header h2 {
+        font-size: 1.6rem;
+      }
+    }
+
     .confirmation-actions {
       display: flex;
       flex-direction: column;
@@ -835,6 +1013,16 @@
       </div>
     </section>
 
+    <section id="activeListingsSection" class="card active-listings-section" aria-labelledby="activeListingsHeading">
+      <div class="card-header">
+        <h2 id="activeListingsHeading">My Active Listings</h2>
+        <p>Review your ticket listings, prices, and expected payouts.</p>
+      </div>
+      <div class="card-body">
+        <div id="activeListingsList" class="active-listings-list" aria-live="polite"></div>
+      </div>
+    </section>
+
     <!-- Confirmation Preview Card -->
     <section id="confirmationCard" class="confirmation-card" aria-live="polite">
       <div class="confirmation-banner">
@@ -973,8 +1161,11 @@
     const confirmationSubtitle = document.getElementById("confirmationSubtitle");
     const confirmationActions = confirmationCard.querySelector(".confirmation-actions");
     const toastEl = document.getElementById("toast");
+    const activeListingsList = document.getElementById("activeListingsList");
 
     const userListingsStorageKey = "tickitplug_user_listings_v1";
+    const legacyListingsStorageKey = "tickitplug_listings_v1";
+    const ordersStorageKey = "tickitplug_orders_v1";
     let pendingListing = null;
     let pendingListingSaved = false;
 
@@ -988,6 +1179,147 @@
       }, 4200);
     }
 
+    function createListingId() {
+      return `seller-listing-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    function isManageableListing(listing) {
+      if (!listing || typeof listing !== "object" || Array.isArray(listing)) return false;
+      const qty = Number(listing.qty);
+      const priceGHS = Number(listing.priceGHS);
+      const gateGHS = Number(listing.gateGHS);
+
+      return (
+        typeof listing.eventName === "string" &&
+        typeof listing.dateTime === "string" &&
+        typeof listing.venue === "string" &&
+        (listing.ticketTier === "Regular Ticket" || listing.ticketTier === "VIP Ticket") &&
+        (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
+        typeof listing.location === "string" &&
+        Number.isInteger(qty) &&
+        qty > 0 &&
+        Number.isFinite(priceGHS) &&
+        priceGHS > 0 &&
+        Number.isFinite(gateGHS) &&
+        gateGHS > 0
+      );
+    }
+
+    function writeSellerListings(listings) {
+      try {
+        const serializedListings = JSON.stringify(listings);
+        const legacyListings = localStorage.getItem(legacyListingsStorageKey);
+        localStorage.setItem(userListingsStorageKey, serializedListings);
+        if (legacyListings !== null) {
+          localStorage.setItem(legacyListingsStorageKey, serializedListings);
+        }
+        return true;
+      } catch (error) {
+        console.error("Unable to update saved listings in localStorage.", error);
+        showToast("Your listings could not be updated. Check browser storage and try again.");
+        return false;
+      }
+    }
+
+    function readSellerListings() {
+      try {
+        let storedListings = localStorage.getItem(userListingsStorageKey);
+        let migratingLegacyListings = false;
+        if (storedListings === null) {
+          storedListings = localStorage.getItem(legacyListingsStorageKey);
+          migratingLegacyListings = storedListings !== null;
+        }
+        if (storedListings === null) return [];
+
+        const parsedListings = JSON.parse(storedListings);
+        if (!Array.isArray(parsedListings)) {
+          throw new TypeError("Saved listings must be an array.");
+        }
+
+        const listingIds = new Set();
+        let addedListingIds = false;
+        const listings = parsedListings.map((listing) => {
+          if (!listing || typeof listing !== "object" || Array.isArray(listing)) return listing;
+
+          const currentId = listing.listingId;
+          if (
+            typeof currentId === "string" &&
+            /^[A-Za-z0-9_-]+$/.test(currentId) &&
+            !listingIds.has(currentId)
+          ) {
+            listingIds.add(currentId);
+            return listing;
+          }
+
+          let newId = createListingId();
+          while (listingIds.has(newId)) newId = createListingId();
+          listingIds.add(newId);
+          addedListingIds = true;
+          return { ...listing, listingId: newId };
+        });
+
+        if ((migratingLegacyListings || addedListingIds) && !writeSellerListings(listings)) {
+          return null;
+        }
+        return listings;
+      } catch (error) {
+        console.error("Unable to read saved listings from localStorage.", error);
+        showToast("Saved listings could not be loaded from this browser.");
+        return null;
+      }
+    }
+
+    function readOrdersStore() {
+      try {
+        const storedOrders = localStorage.getItem(ordersStorageKey);
+        if (storedOrders === null) return {};
+
+        const orders = JSON.parse(storedOrders);
+        if (
+          !orders ||
+          typeof orders !== "object" ||
+          Array.isArray(orders) ||
+          Object.getPrototypeOf(orders) !== Object.prototype
+        ) {
+          throw new TypeError("Saved orders must be a plain object.");
+        }
+        return orders;
+      } catch (error) {
+        console.error("Unable to read order status from localStorage.", error);
+        return null;
+      }
+    }
+
+    function getOrderStageForListing(listing, orders) {
+      const tier = listing.ticketTier === "VIP Ticket" ? "VIP Ticket" : "Regular Ticket";
+      const seller =
+        typeof listing.seller === "string" && listing.seller.trim()
+          ? listing.seller.trim()
+          : "You";
+      const orderId = JSON.stringify([
+        listing.eventName,
+        tier,
+        Number(listing.priceGHS),
+        seller,
+        listing.handoverMethod,
+        listing.location.trim()
+      ]);
+      const savedOrder = orders[orderId];
+      return savedOrder && typeof savedOrder === "object" ? savedOrder.stage : null;
+    }
+
+    function hasActiveOrder(stage) {
+      return stage === "waiting" || stage === "confirmed" || stage === "paid";
+    }
+
+    function calculateListingPayout(priceGHS) {
+      const sellerFeeGHS = Math.round(Number(priceGHS) * 0.1 * 100) / 100;
+      return {
+        sellerFeeGHS,
+        netPayoutGHS: Math.round((Number(priceGHS) - sellerFeeGHS) * 100) / 100
+      };
+    }
+
     function savePendingListing() {
       if (pendingListingSaved) return true;
       if (!pendingListing) {
@@ -996,24 +1328,225 @@
       }
 
       try {
-        const storedListings = localStorage.getItem(userListingsStorageKey);
-        const listings = storedListings === null ? [] : JSON.parse(storedListings);
-        if (!Array.isArray(listings)) {
-          throw new TypeError("Saved listings must be an array.");
-        }
+        const listings = readSellerListings();
+        if (!Array.isArray(listings)) throw new TypeError("Saved listings could not be loaded.");
 
         listings.push({
           ...pendingListing,
+          listingId: createListingId(),
           createdAt: new Date().toISOString()
         });
-        localStorage.setItem(userListingsStorageKey, JSON.stringify(listings));
+        if (!writeSellerListings(listings)) return false;
         pendingListingSaved = true;
+        renderActiveListings();
         return true;
       } catch (error) {
         console.error("Unable to save the listing to localStorage.", error);
         showToast("Your listing could not be saved. Check browser storage and try again.");
         return false;
       }
+    }
+
+    function renderActiveListings() {
+      const listings = readSellerListings();
+      if (listings === null) {
+        activeListingsList.innerHTML = '<p class="active-listings-empty">Saved listings could not be loaded from this browser.</p>';
+        return;
+      }
+
+      const orders = readOrdersStore();
+      const activeListings = listings
+        .filter(isManageableListing)
+        .map((listing) => ({
+          listing,
+          orderStage: orders === null ? null : getOrderStageForListing(listing, orders)
+        }))
+        .filter((entry) => entry.orderStage !== "completed");
+
+      if (activeListings.length === 0) {
+        activeListingsList.innerHTML = '<p class="active-listings-empty">No active ticket listings yet. Your published listings will appear here.</p>';
+        return;
+      }
+
+      activeListingsList.innerHTML = activeListings.map(({ listing, orderStage }) => {
+        const payout = calculateListingPayout(listing.priceGHS);
+        const storageUnavailable = orders === null;
+        const locked = storageUnavailable || hasActiveOrder(orderStage);
+        const listingId = escapeHTML(listing.listingId);
+        const editId = `listing-price-${listingId}`;
+        const errorId = `listing-price-error-${listingId}`;
+        const feeId = `listing-edit-fee-${listingId}`;
+        const payoutId = `listing-edit-payout-${listingId}`;
+        const lockNote = storageUnavailable
+          ? "Order status could not be verified. Listing changes are disabled."
+          : "Editing and deleting are disabled while a buyer's order is active.";
+
+        return `
+          <article class="active-listing-card" data-listing-id="${listingId}">
+            <div class="active-listing-header">
+              <div>
+                <h3 class="active-listing-title">${escapeHTML(listing.eventName)}</h3>
+                <span class="active-listing-tier">${escapeHTML(listing.ticketTier)}</span>
+              </div>
+              <span class="active-listing-badge ${locked ? "locked" : ""}">
+                ${locked ? (storageUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
+              </span>
+            </div>
+            <div class="active-listing-details">
+              <div class="active-listing-detail">
+                <span class="active-listing-detail-label">Handover method</span>
+                <span class="active-listing-detail-value">${escapeHTML(listing.handoverMethod)}</span>
+              </div>
+              <div class="active-listing-detail">
+                <span class="active-listing-detail-label">Original gate price</span>
+                <span class="active-listing-detail-value">GHS ${formatAmount(listing.gateGHS)}</span>
+              </div>
+              <div class="active-listing-detail">
+                <span class="active-listing-detail-label">Current asking price per ticket</span>
+                <span class="active-listing-detail-value">GHS ${formatAmount(listing.priceGHS)}</span>
+              </div>
+            </div>
+            <div class="active-listing-payout">
+              <span>Seller fee (10%): GHS ${formatAmount(payout.sellerFeeGHS)}</span>
+              <span>Net payout (90%): GHS ${formatAmount(payout.netPayoutGHS)}</span>
+            </div>
+            ${locked ? `<p class="active-listing-lock-note">${lockNote}</p>` : ""}
+            <div class="active-listing-actions">
+              <button type="button" class="btn btn-secondary edit-price-btn" ${locked ? "disabled" : ""}>Edit Price</button>
+              <button type="button" class="btn btn-danger delete-listing-btn" ${locked ? "disabled" : ""}>Delete</button>
+            </div>
+            <div class="listing-price-edit">
+              <div class="form-section">
+                <label class="form-label" for="${editId}">Asking Price per Ticket (GHS)</label>
+                <input id="${editId}" class="form-control listing-edit-price" type="number" min="0.01" step="0.01" value="${escapeHTML(listing.priceGHS)}" />
+                <div id="${errorId}" class="error-text listing-edit-error"></div>
+              </div>
+              <p class="listing-edit-payout">
+                Seller fee (10%): <span id="${feeId}">GHS ${formatAmount(payout.sellerFeeGHS)}</span>
+                Net payout (90%): <span id="${payoutId}">GHS ${formatAmount(payout.netPayoutGHS)}</span>
+              </p>
+              <div class="active-listing-actions">
+                <button type="button" class="btn btn-primary save-price-btn">Save Price</button>
+                <button type="button" class="btn btn-secondary cancel-price-btn">Cancel</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      activeListingsList.querySelectorAll(".active-listing-card").forEach((card) => {
+        const listingId = card.dataset.listingId;
+        const listing = activeListings.find((entry) => entry.listing.listingId === listingId).listing;
+        const editPanel = card.querySelector(".listing-price-edit");
+        const editInput = card.querySelector(".listing-edit-price");
+        const editError = card.querySelector(".listing-edit-error");
+        const editPayoutFee = card.querySelector(`#listing-edit-fee-${listingId}`);
+        const editPayoutNet = card.querySelector(`#listing-edit-payout-${listingId}`);
+
+        function validateEditedPrice() {
+          const rawPrice = editInput.value.trim();
+          const priceGHS = Number(rawPrice);
+          const validPrice = Number.isFinite(priceGHS) && priceGHS > 0;
+          const payout = calculateListingPayout(validPrice ? priceGHS : 0);
+          editPayoutFee.textContent = `GHS ${formatAmount(payout.sellerFeeGHS)}`;
+          editPayoutNet.textContent = `GHS ${formatAmount(payout.netPayoutGHS)}`;
+
+          let message = "";
+          if (!validPrice) {
+            message = "Asking price must be greater than 0 GHS.";
+          } else if (priceGHS > Number(listing.gateGHS)) {
+            message = `Asking price cannot exceed the original gate price of GHS ${formatAmount(listing.gateGHS)}.`;
+          }
+          editError.textContent = message;
+          editError.classList.toggle("visible", Boolean(message));
+          return message === "";
+        }
+
+        editInput.addEventListener("input", validateEditedPrice);
+        card.querySelector(".edit-price-btn").addEventListener("click", () => {
+          editPanel.classList.add("visible");
+          editInput.focus();
+          editInput.select();
+          validateEditedPrice();
+        });
+        card.querySelector(".cancel-price-btn").addEventListener("click", () => {
+          editPanel.classList.remove("visible");
+          editError.textContent = "";
+          editError.classList.remove("visible");
+        });
+        card.querySelector(".save-price-btn").addEventListener("click", () => {
+          if (!validateEditedPrice()) return;
+
+          const currentListings = readSellerListings();
+          if (currentListings === null) return;
+          const currentListing = currentListings.find((item) => item.listingId === listingId);
+          if (!currentListing || !isManageableListing(currentListing)) {
+            showToast("This listing could not be found. Refresh the page and try again.");
+            renderActiveListings();
+            return;
+          }
+          const currentOrders = readOrdersStore();
+          if (currentOrders === null) {
+            editError.textContent = "Order status could not be verified. Listing changes are disabled.";
+            editError.classList.add("visible");
+            return;
+          }
+          if (hasActiveOrder(getOrderStageForListing(currentListing, currentOrders))) {
+            showToast("This listing is locked during an active order.");
+            renderActiveListings();
+            return;
+          }
+          if (Number(editInput.value) > Number(currentListing.gateGHS)) {
+            editError.textContent = `Asking price cannot exceed the original gate price of GHS ${formatAmount(currentListing.gateGHS)}.`;
+            editError.classList.add("visible");
+            return;
+          }
+
+          currentListing.priceGHS = Number(editInput.value);
+          if (!writeSellerListings(currentListings)) return;
+          showToast("Asking price updated.");
+          renderActiveListings();
+        });
+        card.querySelector(".delete-listing-btn").addEventListener("click", () => {
+          const currentOrders = readOrdersStore();
+          if (currentOrders === null) {
+            showToast("Order status could not be verified. Listing changes are disabled.");
+            renderActiveListings();
+            return;
+          }
+          if (hasActiveOrder(getOrderStageForListing(listing, currentOrders))) {
+            showToast("This listing is locked during an active order.");
+            renderActiveListings();
+            return;
+          }
+          if (!window.confirm(`Delete your listing for ${listing.eventName}?`)) return;
+
+          const latestOrders = readOrdersStore();
+          const currentListings = readSellerListings();
+          if (latestOrders === null || currentListings === null) {
+            showToast("Listing changes are disabled because saved data could not be verified.");
+            renderActiveListings();
+            return;
+          }
+          const currentListing = currentListings.find((item) => item.listingId === listingId);
+          if (!currentListing || !isManageableListing(currentListing)) {
+            showToast("This listing could not be found. Refresh the page and try again.");
+            renderActiveListings();
+            return;
+          }
+          if (hasActiveOrder(getOrderStageForListing(currentListing, latestOrders))) {
+            showToast("This listing is locked during an active order.");
+            renderActiveListings();
+            return;
+          }
+
+          const listingIndex = currentListings.findIndex((item) => item.listingId === listingId);
+          currentListings.splice(listingIndex, 1);
+          if (!writeSellerListings(currentListings)) return;
+          showToast("Ticket listing deleted.");
+          renderActiveListings();
+        });
+      });
     }
 
     function restoreConfirmationPreview() {
@@ -1269,6 +1802,17 @@
       radio.addEventListener("change", updateHandoverUI);
     });
 
+    window.addEventListener("storage", (event) => {
+      if (
+        event.key === null ||
+        event.key === userListingsStorageKey ||
+        event.key === legacyListingsStorageKey ||
+        event.key === ordersStorageKey
+      ) {
+        renderActiveListings();
+      }
+    });
+
     [newEventName, newEventDate, newEventVenue, handoverLocation].forEach((input) => {
       input.addEventListener("input", () => {
         input.classList.remove("invalid");
@@ -1431,6 +1975,7 @@
     closeEventDropdown();
     updateHandoverUI();
     updatePayoutBreakdown();
+    renderActiveListings();
   </script>
 </body>
 </html>
