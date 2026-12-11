@@ -1143,7 +1143,6 @@
       where
     } from "./firebase.js";
 
-    // Sample Ghanaian fan-to-fan resale events & second-hand tickets
     const eventsData = [
       {
         id: 1,
@@ -1152,19 +1151,14 @@
         date: "Mon, Dec 28, 2026 • 2:00 PM",
         venue: "El Wak Stadium, Accra",
         passType: "Ticket",
-        fanListingsCount: 6,
-        ticketsAvailable: 14,
-        startingPriceGHS: 420,
+        fanListingsCount: 0,
+        ticketsAvailable: 0,
+        startingPriceGHS: 500,
         gatePriceGHS: 500,
-        dealBadge: "16% below gate",
-        isDiscount: true,
+        dealBadge: "At or below gate",
+        isDiscount: false,
         gradient: "linear-gradient(135deg, #0f766e, #00a3ff)",
-        listings: [
-          { seller: "Kwame A.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Public Meetup", location: "A&C Mall, East Legon, Accra", priceGHS: 420 },
-          { seller: "Ama B.", passTitle: "Regular Ticket", qty: 1, handoverMethod: "Venue Gate", location: "El Wak Stadium Main Gate", priceGHS: 450 },
-          { seller: "Kojo N.", passTitle: "VIP Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Osu Oxford Street, Accra", priceGHS: 750 },
-          { seller: "Efua T.", passTitle: "Regular Ticket", qty: 1, handoverMethod: "Venue Gate", location: "El Wak North Gate Entrance", priceGHS: 500 }
-        ]
+        listings: []
       },
       {
         id: 2,
@@ -1173,18 +1167,14 @@
         date: "Sat, Dec 19, 2026 • 11:00 AM",
         venue: "Untamed Empire, Spintex, Accra",
         passType: "Ticket",
-        fanListingsCount: 4,
-        ticketsAvailable: 9,
-        startingPriceGHS: 100,
+        fanListingsCount: 0,
+        ticketsAvailable: 0,
+        startingPriceGHS: 120,
         gatePriceGHS: 120,
-        dealBadge: "Up to 17% off gate",
-        isDiscount: true,
+        dealBadge: "At or below gate",
+        isDiscount: false,
         gradient: "linear-gradient(135deg, #d97706, #ef4444)",
-        listings: [
-          { seller: "Kofi M.", passTitle: "Regular Ticket", qty: 3, handoverMethod: "Public Meetup", location: "Junction Mall, Nungua / Spintex", priceGHS: 100 },
-          { seller: "Esi D.", passTitle: "VIP Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Marina Mall, Airport Residential", priceGHS: 220 },
-          { seller: "Nii L.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Venue Gate", location: "Untamed Empire Main Entrance", priceGHS: 120 }
-        ]
+        listings: []
       },
       {
         id: 3,
@@ -1193,18 +1183,14 @@
         date: "Fri, Dec 25, 2026 • 8:00 PM",
         venue: "Grand Arena, AICC, Accra",
         passType: "Ticket",
-        fanListingsCount: 3,
-        ticketsAvailable: 6,
+        fanListingsCount: 0,
+        ticketsAvailable: 0,
         startingPriceGHS: 300,
         gatePriceGHS: 300,
-        dealBadge: "At gate price",
+        dealBadge: "At or below gate",
         isDiscount: false,
         gradient: "linear-gradient(135deg, #1e293b, #3b82f6)",
-        listings: [
-          { seller: "Yaw K.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Venue Gate", location: "Grand Arena AICC Main Gate", priceGHS: 300 },
-          { seller: "Nana O.", passTitle: "VIP Ticket", qty: 1, handoverMethod: "Public Meetup", location: "Accra Mall Food Court", priceGHS: 600 },
-          { seller: "Mawuli A.", passTitle: "Regular Ticket", qty: 3, handoverMethod: "Public Meetup", location: "Ridge / Circle Shell Station", priceGHS: 270 }
-        ]
+        listings: []
       },
       {
         id: 4,
@@ -1213,17 +1199,14 @@
         date: "Sun, Dec 20, 2026 • 1:00 PM",
         venue: "La Palm Royal Beach, Accra",
         passType: "Ticket",
-        fanListingsCount: 5,
-        ticketsAvailable: 11,
-        startingPriceGHS: 240,
+        fanListingsCount: 0,
+        ticketsAvailable: 0,
+        startingPriceGHS: 280,
         gatePriceGHS: 280,
-        dealBadge: "14% below gate",
-        isDiscount: true,
+        dealBadge: "At or below gate",
+        isDiscount: false,
         gradient: "linear-gradient(135deg, #0284c7, #00b67a)",
-        listings: [
-          { seller: "Abena S.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Labone Junction, Accra", priceGHS: 240 },
-          { seller: "Kojo T.", passTitle: "VIP Ticket", qty: 1, handoverMethod: "Venue Gate", location: "La Palm Beach Main Gate", priceGHS: 520 }
-        ]
+        listings: []
       },
       {
         id: 5,
@@ -1232,17 +1215,14 @@
         date: "Sat, Dec 26, 2026 • 7:30 PM",
         venue: "Accra Sports Stadium, Accra",
         passType: "Ticket",
-        fanListingsCount: 7,
-        ticketsAvailable: 18,
-        startingPriceGHS: 130,
+        fanListingsCount: 0,
+        ticketsAvailable: 0,
+        startingPriceGHS: 150,
         gatePriceGHS: 150,
-        dealBadge: "13% below gate",
-        isDiscount: true,
+        dealBadge: "At or below gate",
+        isDiscount: false,
         gradient: "linear-gradient(135deg, #059669, #10b981)",
-        listings: [
-          { seller: "Selorm G.", passTitle: "Regular Ticket", qty: 4, handoverMethod: "Venue Gate", location: "Accra Sports Stadium Osu Gate", priceGHS: 130 },
-          { seller: "Fifi R.", passTitle: "VIP Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Danquah Circle, Osu", priceGHS: 380 }
-        ]
+        listings: []
       },
       {
         id: 6,
@@ -1251,17 +1231,14 @@
         date: "Sat, Jan 2, 2027 • 6:30 PM",
         venue: "Rattray Park, Kumasi",
         passType: "Ticket",
-        fanListingsCount: 2,
-        ticketsAvailable: 5,
+        fanListingsCount: 0,
+        ticketsAvailable: 0,
         startingPriceGHS: 100,
         gatePriceGHS: 100,
         dealBadge: "At or below gate",
         isDiscount: false,
         gradient: "linear-gradient(135deg, #7c3aed, #ec4899)",
-        listings: [
-          { seller: "Afia N.", passTitle: "Regular Ticket", qty: 2, handoverMethod: "Public Meetup", location: "Kumasi City Mall, Asokwa", priceGHS: 100 },
-          { seller: "Osei P.", passTitle: "VIP Ticket", qty: 1, handoverMethod: "Venue Gate", location: "Rattray Park Main Gate", priceGHS: 200 }
-        ]
+        listings: []
       }
     ];
 
@@ -1310,7 +1287,8 @@
             Number.isFinite(priceGHS) &&
             priceGHS > 0 &&
             Number.isFinite(gateGHS) &&
-            gateGHS > 0
+            gateGHS > 0 &&
+            priceGHS <= gateGHS
           );
         });
 
@@ -1433,42 +1411,37 @@
     function getEventsWithUserListings(userListings, savedOrders) {
       const eventsWithCounts = eventsData.map((event) => {
         const matches = userListings.filter((listing) => savedListingMatchesEvent(listing, event));
-        const completedCatalogListings = event.listings.filter(
-          (listing) => isListingOrderCompleted(listing, event, savedOrders)
-        );
         const availableMatches = matches.filter(
           (listing) => !isListingOrderCompleted(listing, event, savedOrders)
         );
-        if (matches.length === 0 && completedCatalogListings.length === 0) return event;
-
-        const lowestSavedListing = availableMatches.reduce(
-          (lowest, listing) => listing.priceGHS < lowest.priceGHS ? listing : lowest,
+        const lowestAvailableListing = availableMatches.reduce(
+          (lowest, listing) => Number(listing.priceGHS) < Number(lowest.priceGHS) ? listing : lowest,
           availableMatches[0]
         );
-        const hasLowerSavedPrice =
-          lowestSavedListing && lowestSavedListing.priceGHS < event.startingPriceGHS;
-        const startingPriceGHS = hasLowerSavedPrice
-          ? lowestSavedListing.priceGHS
-          : event.startingPriceGHS;
-        const gatePriceGHS = event.gatePriceGHS;
-        const isDiscount = startingPriceGHS < gatePriceGHS;
+        const startingPriceGHS = lowestAvailableListing
+          ? Number(lowestAvailableListing.priceGHS)
+          : event.gatePriceGHS;
+        const gatePriceGHS = lowestAvailableListing
+          ? Number(lowestAvailableListing.gateGHS)
+          : event.gatePriceGHS;
+        const isDiscount = Boolean(
+          lowestAvailableListing && startingPriceGHS < gatePriceGHS
+        );
         const discountPercent = isDiscount
           ? Math.round(((gatePriceGHS - startingPriceGHS) / gatePriceGHS) * 100)
           : 0;
 
         return {
           ...event,
-          fanListingsCount: Math.max(0, event.fanListingsCount - completedCatalogListings.length) + availableMatches.length,
-          ticketsAvailable: Math.max(
-            0,
-            event.ticketsAvailable - completedCatalogListings.reduce((total, listing) => total + listing.qty, 0)
-          ) + availableMatches.reduce((total, listing) => total + listing.qty, 0),
+          fanListingsCount: availableMatches.length,
+          ticketsAvailable: availableMatches.reduce(
+            (total, listing) => total + Number(listing.qty),
+            0
+          ),
           startingPriceGHS,
           gatePriceGHS,
-          dealBadge: hasLowerSavedPrice
-            ? (isDiscount ? `${discountPercent}% below gate` : "At gate price")
-            : event.dealBadge,
-          isDiscount: hasLowerSavedPrice ? isDiscount : event.isDiscount
+          dealBadge: isDiscount ? `${discountPercent}% below gate` : "At or below gate",
+          isDiscount
         };
       });
 
@@ -1518,7 +1491,8 @@
         card.setAttribute("role", "button");
         card.setAttribute("aria-label", `View fan resale listings for ${event.name}`);
 
-        const showStrike = event.startingPriceGHS < event.gatePriceGHS;
+        const hasAvailableTickets = event.ticketsAvailable > 0;
+        const showStrike = hasAvailableTickets && event.startingPriceGHS < event.gatePriceGHS;
 
         card.innerHTML = `
           <div class="card-banner" style="background: ${event.gradient};">
@@ -1554,8 +1528,8 @@
                 Safe Handover Protection
               </span>
               <div class="price-block">
-                <span class="price-label">From</span>
-                <span class="price-text">${formatGHS(event.startingPriceGHS)}</span>
+                <span class="price-label">${hasAvailableTickets ? "From" : "Gate"}</span>
+                <span class="price-text">${formatGHS(hasAvailableTickets ? event.startingPriceGHS : event.gatePriceGHS)}</span>
                 ${showStrike ? `<span class="gate-strike">${formatGHS(event.gatePriceGHS)}</span>` : ""}
               </div>
             </div>
