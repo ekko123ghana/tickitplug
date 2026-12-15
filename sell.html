@@ -1074,7 +1074,6 @@
       deleteDoc,
       doc,
       getDocs,
-      getOrderDocumentId,
       onSnapshot,
       updateDoc
     } from "./firebase.js";
@@ -1251,30 +1250,20 @@
     }
 
     function getOrderStageForListing(listing, orders) {
-      const tier = listing.ticketTier === "VIP Ticket" ? "VIP Ticket" : "Regular Ticket";
-      const seller =
-        typeof listing.seller === "string" && listing.seller.trim()
-          ? listing.seller.trim()
-          : "You";
-      const orderId = getOrderDocumentId({
-        event: listing.eventName,
-        tier,
-        priceGHS: Number(listing.priceGHS),
-        seller,
-        handover: listing.handoverMethod,
-        location: listing.location.trim(),
-        listingId: listing.listingId
-      });
-      const savedOrder = orders[orderId];
-      if (!savedOrder || typeof savedOrder !== "object") return null;
-      if (
-        savedOrder.stage === "waiting" &&
-        Number.isFinite(savedOrder.expiresAt) &&
-        savedOrder.expiresAt <= Date.now()
-      ) {
-        return "expired";
-      }
-      return savedOrder.stage;
+      const matchingOrders = Object.values(orders).filter(
+        (order) => order.listingId === listing.listingId
+      );
+      const activeOrder =
+        matchingOrders.find((order) => order.stage === "completed") ||
+        matchingOrders.find((order) => order.stage === "paid") ||
+        matchingOrders.find((order) => order.stage === "confirmed") ||
+        matchingOrders.find((order) =>
+          order.stage === "waiting" &&
+          Number.isFinite(Number(order.expiresAt)) &&
+          Number(order.expiresAt) > Date.now()
+        );
+      if (activeOrder) return activeOrder.stage;
+      return matchingOrders.some((order) => order.stage === "waiting") ? "expired" : null;
     }
 
     function hasActiveOrder(stage) {
