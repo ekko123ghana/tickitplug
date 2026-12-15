@@ -676,6 +676,11 @@
       color: #9a3412;
     }
 
+    .active-listing-badge.completed {
+      background: var(--success-soft);
+      color: var(--success-text);
+    }
+
     .active-listing-details {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1314,8 +1319,7 @@
         .map((listing) => ({
           listing,
           orderStage: orders === null ? null : getOrderStageForListing(listing, orders)
-        }))
-        .filter((entry) => entry.orderStage !== "completed");
+        }));
 
       if (activeListings.length === 0) {
         activeListingsList.innerHTML = '<p class="active-listings-empty">No active ticket listings yet. Your published listings will appear here.</p>';
@@ -1325,13 +1329,16 @@
       activeListingsList.innerHTML = activeListings.map(({ listing, orderStage }) => {
         const payout = calculateListingPayout(listing.priceGHS);
         const orderStatusUnavailable = orders === null;
-        const locked = orderStatusUnavailable || hasActiveOrder(orderStage);
+        const completed = orderStage === "completed";
+        const locked = orderStatusUnavailable || completed || hasActiveOrder(orderStage);
         const listingId = escapeHTML(listing.listingId);
         const editId = `listing-price-${listingId}`;
         const errorId = `listing-price-error-${listingId}`;
         const lockNote = orderStatusUnavailable
           ? "Order status could not be verified. Listing changes are disabled."
-          : "Editing and deleting are disabled while a buyer's order is active.";
+          : completed
+            ? "Handover complete. Payout released."
+            : "Editing and deleting are disabled while a buyer's order is active.";
 
         return `
           <article class="active-listing-card" data-listing-id="${listingId}">
@@ -1340,8 +1347,8 @@
                 <h3 class="active-listing-title">${escapeHTML(listing.eventName)}</h3>
                 <span class="active-listing-tier">${escapeHTML(listing.ticketTier)}</span>
               </div>
-              <span class="active-listing-badge ${locked ? "locked" : ""}">
-                ${locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
+              <span class="active-listing-badge ${completed ? "completed" : locked ? "locked" : ""}">
+                ${completed ? "Completed" : locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
               </span>
             </div>
             <div class="active-listing-details">
