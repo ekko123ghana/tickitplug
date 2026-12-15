@@ -1137,10 +1137,7 @@
       collection,
       db,
       getDocs,
-      getOrderDocumentId,
-      onSnapshot,
-      query,
-      where
+      onSnapshot
     } from "./firebase.js";
 
     const eventsData = [
@@ -1315,18 +1312,14 @@
 
     async function readSavedOrders() {
       try {
-        const soldOrdersQuery = query(
-          collection(db, "orders"),
-          where("stage", "in", ["paid", "completed"])
-        );
-        const snapshot = await getDocs(soldOrdersQuery);
+        const snapshot = await getDocs(collection(db, "orders"));
         return Object.fromEntries(snapshot.docs.map((orderDoc) => {
           const order = orderDoc.data();
           if (
             !order ||
             typeof order !== "object" ||
             Array.isArray(order) ||
-            (order.stage !== "paid" && order.stage !== "completed")
+            !["initial", "waiting", "expired", "confirmed", "paid", "completed"].includes(order.stage)
           ) {
             throw new TypeError("Firestore contains an invalid order state.");
           }
@@ -1338,47 +1331,26 @@
       }
     }
 
-    function isListingOrderCompleted(listing, event, savedOrders) {
-      const eventName = typeof event.name === "string" ? event.name : event.eventName;
-      const ticketName =
-        typeof listing.ticketTier === "string"
-          ? listing.ticketTier
-          : (typeof listing.passTitle === "string"
-            ? listing.passTitle
-            : (typeof listing.item === "string" ? listing.item : ""));
-      const tier = ticketName.toLowerCase().includes("vip") ? "VIP Ticket" : "Regular Ticket";
-      const priceGHS = Number(listing.priceGHS);
-      const seller =
-        typeof listing.seller === "string" && listing.seller.trim()
-          ? listing.seller.trim()
-          : "You";
-      const handoverMethod =
-        listing.handoverMethod === "Public Meetup" ||
-        listing.handoverMethod === "Venue Gate"
-          ? listing.handoverMethod
-          : (/gate/i.test(listing.meetup || "") ? "Venue Gate" : "Public Meetup");
-      const location =
-        typeof listing.location === "string" && listing.location.trim()
-          ? listing.location.trim()
-          : (typeof listing.meetup === "string" ? listing.meetup.trim() : "");
-      const orderId = getOrderDocumentId({
-        event: eventName,
-        tier,
-        priceGHS,
-        seller,
-        handover: handoverMethod,
-        location,
-        listingId: listing.listingId
-      });
-      const savedOrder = savedOrders[orderId];
-
-      return Boolean(savedOrder && (savedOrder.stage === "paid" || savedOrder.stage === "completed"));
+    function getListingOrderStage(listing, savedOrders) {
+      const matchingOrders = Object.values(savedOrders).filter(
+        (order) => order.listingId === listing.listingId
+      );
+      const activeOrder =
+        matchingOrders.find((order) => order.stage === "completed") ||
+        matchingOrders.find((order) => order.stage === "paid") ||
+        matchingOrders.find((order) => order.stage === "confirmed") ||
+        matchingOrders.find((order) =>
+          order.stage === "waiting" &&
+          Number.isFinite(Number(order.expiresAt)) &&
+          Number(order.expiresAt) > Date.now()
+        );
+      return activeOrder ? activeOrder.stage : null;
     }
 
     function createCustomEvent(listings, savedOrders) {
       const firstListing = listings[0];
       const availableListings = listings.filter(
-        (listing) => !isListingOrderCompleted(listing, firstListing, savedOrders)
+        (listing) => getListingOrderStage(listing, savedOrders) === null
       );
       const priceSource = availableListings.length > 0 ? availableListings : listings;
       const lowestListing = priceSource.reduce(
@@ -1412,7 +1384,7 @@
       const eventsWithCounts = eventsData.map((event) => {
         const matches = userListings.filter((listing) => savedListingMatchesEvent(listing, event));
         const availableMatches = matches.filter(
-          (listing) => !isListingOrderCompleted(listing, event, savedOrders)
+          (listing) => getListingOrderStage(listing, savedOrders) === null
         );
         const lowestAvailableListing = availableMatches.reduce(
           (lowest, listing) => Number(listing.priceGHS) < Number(lowest.priceGHS) ? listing : lowest,
@@ -1470,6 +1442,7 @@
 
     let allEvents = eventsData;
     let eventsRefreshVersion = 0;
+    let hasGoodFirestoreState = false;
     const firestoreStatus = document.getElementById("firestoreStatus");
 
     // Render Event Cards
@@ -1591,10 +1564,11 @@
       if (userListings === null || savedOrders === null) {
         firestoreStatus.textContent = "Live ticket counts could not be loaded from Firestore. Check your connection and database permissions.";
         firestoreStatus.hidden = false;
-        allEvents = eventsData;
+        if (!hasGoodFirestoreState) allEvents = eventsData;
       } else {
         firestoreStatus.hidden = true;
         allEvents = getEventsWithUserListings(userListings, savedOrders);
+        hasGoodFirestoreState = true;
       }
       filterEvents();
     }
@@ -1617,6 +1591,7 @@
         firestoreStatus.hidden = false;
       }
     );
+    renderEvents(eventsData);
     void refreshEventsFromFirestore();
   </script>
 </body>
