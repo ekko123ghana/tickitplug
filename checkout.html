@@ -819,9 +819,12 @@
       db,
       doc,
       getDoc,
+      getBuyerOrder,
       getDocs,
+      removeBuyerOrder,
       query,
       runTransaction,
+      saveBuyerOrder,
       updateDoc,
       where
     } from "./firebase.js";
@@ -841,27 +844,34 @@
     }
 
     const params = new URLSearchParams(window.location.search);
+    const savedBuyerOrder = getBuyerOrder(params.get("orderId") || "");
     const allowedTiers = ["Regular Ticket", "VIP Ticket"];
     const allowedHandoverOptions = ["Public Meetup", "Venue Gate"];
     const parsedQty = Number(params.get("qty"));
     const parsedPrice = Number(params.get("price"));
     const order = {
-      event: params.get("event") || "Afro Future Festival 2026",
-      tier: allowedTiers.includes(params.get("tier")) ? params.get("tier") : "Regular Ticket",
-      qty: Number.isInteger(parsedQty) && parsedQty > 0 ? parsedQty : 1,
-      priceGHS: Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : 420,
-      seller: params.get("seller") || "Kwame A.",
+      event: params.get("event") || savedBuyerOrder?.event || "Afro Future Festival 2026",
+      tier: allowedTiers.includes(params.get("tier"))
+        ? params.get("tier")
+        : (allowedTiers.includes(savedBuyerOrder?.tier) ? savedBuyerOrder.tier : "Regular Ticket"),
+      qty: Number.isInteger(parsedQty) && parsedQty > 0 ? parsedQty : (savedBuyerOrder?.qty || 1),
+      priceGHS: Number.isFinite(parsedPrice) && parsedPrice > 0
+        ? parsedPrice
+        : (savedBuyerOrder?.priceGHS || 420),
+      seller: params.get("seller") || savedBuyerOrder?.seller || "Kwame A.",
       handover: allowedHandoverOptions.includes(params.get("handover"))
         ? params.get("handover")
-        : "Public Meetup",
-      location: params.get("location") || "A&C Mall, East Legon, Accra",
-      listingId: params.get("listingId") || ""
+        : (allowedHandoverOptions.includes(savedBuyerOrder?.handover)
+          ? savedBuyerOrder.handover
+          : "Public Meetup"),
+      location: params.get("location") || savedBuyerOrder?.location || "A&C Mall, East Legon, Accra",
+      listingId: params.get("listingId") || savedBuyerOrder?.listingId || ""
     };
     let orderDocumentId = params.get("orderId") || "";
     let orderRef = null;
     const listingRef = order.listingId ? doc(db, "listings", order.listingId) : null;
     let messagesRef = null;
-    let reservationToken = params.get("reservationToken") || "";
+    let reservationToken = params.get("reservationToken") || savedBuyerOrder?.reservationToken || "";
 
     const totalGHS = order.priceGHS * order.qty;
 
@@ -957,6 +967,13 @@
         throw new TypeError("The saved order does not match this listing.");
       }
 
+      if (
+        ["waiting", "confirmed", "paid", "completed"].includes(savedState.stage) &&
+        (!reservationToken || savedState.reservationToken !== reservationToken)
+      ) {
+        return { unavailable: true };
+      }
+
       let stage = savedState.stage;
       let remainingSeconds = savedState.remainingSeconds;
       if (stage === "waiting" && Number.isFinite(savedState.expiresAt)) {
@@ -980,8 +997,6 @@
         if (!savedState.reservationToken) {
           await claimExistingOrder(stage);
           savedState.reservationToken = reservationToken;
-        } else if (savedState.reservationToken !== reservationToken) {
-          return { unavailable: true };
         }
       }
 
@@ -1131,7 +1146,7 @@
     function restoreOrderState(savedState) {
       if (savedState && savedState.unavailable) {
         requestBuyBtn.disabled = true;
-        showFirebaseError("This ticket is already reserved by another buyer or has been sold.");
+        showFirebaseError("This order is not associated with this browser. Open it from your active order link.");
         return;
       }
       if (!savedState) {
@@ -1140,6 +1155,7 @@
       }
 
       flowStage = savedState.stage;
+      if (flowStage !== "completed") storeBuyerOrder(flowStage);
       chatHistory = savedState.chatMessages;
       restoreChatMessages();
 
@@ -1205,6 +1221,22 @@
       nextUrl.searchParams.set("reservationToken", reservationToken);
       window.history.replaceState(null, "", nextUrl.toString());
       updateOrderReferences();
+    }
+
+    function storeBuyerOrder(stage) {
+      saveBuyerOrder({
+        orderId: orderDocumentId,
+        reservationToken,
+        listingId: order.listingId,
+        event: order.event,
+        tier: order.tier,
+        qty: order.qty,
+        priceGHS: order.priceGHS,
+        seller: order.seller,
+        handover: order.handover,
+        location: order.location,
+        stage
+      });
     }
 
     function reservationError(message) {
@@ -1320,7 +1352,7 @@
         throw reservationError("This ticket is currently reserved or sold by another buyer.");
       }
 
-      return runTransaction(db, async (transaction) => {
+      const remainingSeconds = await runTransaction(db, async (transaction) => {
         const listingSnapshot = await transaction.get(listingRef);
         const orderSnapshot = await transaction.get(orderRef);
         if (!listingSnapshot.exists()) {
@@ -1429,6 +1461,8 @@
         });
         return 10 * 60;
       });
+      storeBuyerOrder("waiting");
+      return remainingSeconds;
     }
 
     async function persistOrderStage(nextStage) {
@@ -1437,7 +1471,7 @@
       }
       const now = Date.now();
 
-      return runTransaction(db, async (transaction) => {
+      await runTransaction(db, async (transaction) => {
         const orderSnapshot = await transaction.get(orderRef);
         const listingSnapshot = await transaction.get(listingRef);
         if (!orderSnapshot.exists() || !listingSnapshot.exists()) {
@@ -1491,10 +1525,23 @@
         } else if (nextStage === "confirmed" || nextStage === "paid") {
           transaction.update(listingRef, { reservedUntil: null });
         } else if (nextStage === "completed") {
-          transaction.update(listingRef, { sold: true, reservedUntil: null });
+          transaction.update(listingRef, {
+            sold: true,
+            reservedUntil: null,
+            activeOrderId: null,
+            reservationToken: null,
+            reservedQty: 0,
+            swapsCompleted: (Number(listing.swapsCompleted) || 0) + 1
+          });
         }
         return true;
       });
+      if (nextStage === "completed") {
+        removeBuyerOrder(orderDocumentId);
+      } else {
+        storeBuyerOrder(nextStage);
+      }
+      return true;
     }
 
     function showWaitingState() {
@@ -1667,6 +1714,15 @@
       try {
         showFirebaseError("Loading order status...");
         if (!orderDocumentId) orderDocumentId = createOrderDocumentId();
+        if (orderDocumentId && !reservationToken) {
+          const savedBuyerOrder = getBuyerOrder(orderDocumentId);
+          if (savedBuyerOrder) reservationToken = savedBuyerOrder.reservationToken;
+        }
+        if (!orderDocumentId || (!reservationToken && params.has("orderId"))) {
+          if (!reservationToken) {
+            throw reservationError("This order is not associated with this browser. Open it from your active order link.");
+          }
+        }
         if (!reservationToken) createReservationToken();
         params.set("orderId", orderDocumentId);
         params.set("reservationToken", reservationToken);
