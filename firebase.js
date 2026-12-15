@@ -42,25 +42,9 @@ export {
   where
 };
 
-export function getOrderDocumentId(order) {
-  const identity = [
-    String(order.event || ""),
-    String(order.tier || ""),
-    Number(order.priceGHS),
-    String(order.seller || ""),
-    String(order.handover || ""),
-    String(order.location || ""),
-    String(order.listingId || "")
-  ];
-  const bytes = new TextEncoder().encode(JSON.stringify(identity));
-  let binary = "";
-  bytes.forEach((byte) => {
-    binary += String.fromCharCode(byte);
-  });
-
-  const encoded = btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
-  return `order_${encoded}`;
+export function createOrderDocumentId() {
+  if (!globalThis.crypto || typeof globalThis.crypto.randomUUID !== "function") {
+    throw new Error("Secure browser support is required to create an order.");
+  }
+  return `order_${globalThis.crypto.randomUUID()}`;
 }
