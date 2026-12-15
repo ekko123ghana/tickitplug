@@ -815,10 +815,10 @@
     import {
       addDoc,
       collection,
+      createOrderDocumentId,
       db,
       doc,
       getDoc,
-      getOrderDocumentId,
       getDocs,
       query,
       runTransaction,
@@ -857,10 +857,10 @@
       location: params.get("location") || "A&C Mall, East Legon, Accra",
       listingId: params.get("listingId") || ""
     };
-    const orderDocumentId = getOrderDocumentId(order);
-    const orderRef = doc(db, "orders", orderDocumentId);
+    let orderDocumentId = params.get("orderId") || "";
+    let orderRef = null;
     const listingRef = order.listingId ? doc(db, "listings", order.listingId) : null;
-    const messagesRef = collection(db, "orders", orderDocumentId, "messages");
+    let messagesRef = null;
     let reservationToken = params.get("reservationToken") || "";
 
     const totalGHS = order.priceGHS * order.qty;
@@ -1190,6 +1190,23 @@
       return reservationToken;
     }
 
+    function updateOrderReferences() {
+      orderRef = doc(db, "orders", orderDocumentId);
+      messagesRef = collection(db, "orders", orderDocumentId, "messages");
+    }
+
+    function startNewOrderAttempt() {
+      orderDocumentId = createOrderDocumentId();
+      reservationToken = window.crypto.randomUUID();
+      params.set("orderId", orderDocumentId);
+      params.set("reservationToken", reservationToken);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("orderId", orderDocumentId);
+      nextUrl.searchParams.set("reservationToken", reservationToken);
+      window.history.replaceState(null, "", nextUrl.toString());
+      updateOrderReferences();
+    }
+
     function reservationError(message) {
       const error = new Error(message);
       error.name = "ReservationError";
@@ -1252,6 +1269,7 @@
         });
         transaction.update(listingRef, {
           reservationToken: token,
+          activeOrderId: orderDocumentId,
           reservedUntil: expiresAt,
           reservedQty: order.qty,
           ...(stage === "completed" ? { sold: true } : {})
@@ -1284,6 +1302,24 @@
       const now = Date.now();
       const expiresAt = now + 10 * 60 * 1000;
 
+      const existingOrdersSnapshot = await getDocs(query(
+        collection(db, "orders"),
+        where("listingId", "==", order.listingId)
+      ));
+      const activeExistingOrders = existingOrdersSnapshot.docs.filter((orderDoc) => {
+        if (orderDoc.id === orderDocumentId) return false;
+        const savedState = orderDoc.data();
+        if (!savedState || typeof savedState !== "object") return false;
+        if (savedState.stage === "waiting") {
+          return Number.isFinite(Number(savedState.expiresAt)) &&
+            Number(savedState.expiresAt) > now;
+        }
+        return ["confirmed", "paid", "completed"].includes(savedState.stage);
+      });
+      if (activeExistingOrders.length > 0) {
+        throw reservationError("This ticket is currently reserved or sold by another buyer.");
+      }
+
       return runTransaction(db, async (transaction) => {
         const listingSnapshot = await transaction.get(listingRef);
         const orderSnapshot = await transaction.get(orderRef);
@@ -1292,6 +1328,16 @@
         }
 
         const listing = listingSnapshot.data();
+        const staleOrderRef = listing.activeOrderId
+          ? doc(db, "orders", listing.activeOrderId)
+          : null;
+        const staleOrderSnapshot = staleOrderRef
+          ? await transaction.get(staleOrderRef)
+          : null;
+        const staleOrder =
+          staleOrderSnapshot && staleOrderSnapshot.exists()
+            ? staleOrderSnapshot.data()
+            : null;
         if (!validateListingForOrder(listing)) {
           throw reservationError("The ticket details have changed. Return to the event and choose an available listing.");
         }
@@ -1302,9 +1348,13 @@
         const existingOrder = orderSnapshot.exists() ? orderSnapshot.data() : null;
         if (
           existingOrder &&
-          (existingOrder.stage === "paid" || existingOrder.stage === "completed")
+          ["confirmed", "paid", "completed"].includes(existingOrder.stage)
         ) {
-          throw reservationError("This ticket has already been sold.");
+          throw reservationError(
+            existingOrder.stage === "confirmed"
+              ? "This ticket is currently reserved by another buyer."
+              : "This ticket has already been sold."
+          );
         }
 
         const lockOwner = listing.reservationToken;
@@ -1321,6 +1371,19 @@
         }
 
         if (
+          staleOrder &&
+          staleOrder.stage === "waiting" &&
+          Number.isFinite(Number(staleOrder.expiresAt)) &&
+          Number(staleOrder.expiresAt) <= now
+        ) {
+          transaction.update(staleOrderRef, {
+            stage: "expired",
+            expiresAt: null,
+            updatedAt: now
+          });
+        }
+
+        if (
           existingOrder &&
           existingOrder.stage === "waiting" &&
           existingOrder.reservationToken === token &&
@@ -1331,6 +1394,14 @@
         }
         if (existingOrder && existingOrder.stage === "confirmed") {
           throw reservationError("The seller has already confirmed this request.");
+        }
+        if (
+          existingOrder &&
+          existingOrder.stage === "waiting" &&
+          existingOrder.reservationToken &&
+          existingOrder.reservationToken !== token
+        ) {
+          throw reservationError("This ticket is currently reserved by another buyer.");
         }
 
         const orderState = {
@@ -1343,6 +1414,7 @@
           location: order.location,
           listingId: order.listingId,
           reservationToken: token,
+          activeOrderId: orderDocumentId,
           stage: "waiting",
           remainingSeconds: 10 * 60,
           expiresAt,
@@ -1351,6 +1423,7 @@
         transaction.set(orderRef, orderState, { merge: true });
         transaction.update(listingRef, {
           reservationToken: token,
+          activeOrderId: orderDocumentId,
           reservedUntil: expiresAt,
           reservedQty: order.qty
         });
@@ -1462,6 +1535,7 @@
       requestBuyBtn.disabled = true;
       requestAgainBtn.disabled = true;
       try {
+        if (flowStage === "expired") startNewOrderAttempt();
         const remainingSeconds = await reserveListing();
         flowStage = "waiting";
         showWaitingState();
@@ -1497,6 +1571,7 @@
         sellerStatusPill.innerHTML = '<span class="pill-dot"></span> Not Requested';
         resetWaitingState();
         clearFirebaseError();
+        startNewOrderAttempt();
       } catch (error) {
         handleOrderWriteError(error);
       }
@@ -1591,6 +1666,15 @@
     async function initializeCheckout() {
       try {
         showFirebaseError("Loading order status...");
+        if (!orderDocumentId) orderDocumentId = createOrderDocumentId();
+        if (!reservationToken) createReservationToken();
+        params.set("orderId", orderDocumentId);
+        params.set("reservationToken", reservationToken);
+        const initialUrl = new URL(window.location.href);
+        initialUrl.searchParams.set("orderId", orderDocumentId);
+        initialUrl.searchParams.set("reservationToken", reservationToken);
+        window.history.replaceState(null, "", initialUrl.toString());
+        updateOrderReferences();
         const savedState = await readSavedOrderState();
         firestoreReady = true;
         restoreOrderState(savedState);
