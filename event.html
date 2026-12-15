@@ -874,7 +874,6 @@
       collection,
       db,
       getDocs,
-      getOrderDocumentId,
       onSnapshot
     } from "./firebase.js";
 
@@ -1104,8 +1103,7 @@
           location: listing.location,
           priceGHS: Number(listing.priceGHS),
           gateGHS: Number(listing.gateGHS)
-        }))
-        .filter((listing) => getListingOrderStage(listing, orders) !== "completed");
+        }));
     }
 
     function renderEventSummary() {
@@ -1192,18 +1190,6 @@
       return params;
     }
 
-    function getOrderStorageId(params) {
-      return getOrderDocumentId({
-        event: params.get("event"),
-        tier: params.get("tier"),
-        priceGHS: Number(params.get("price")),
-        seller: params.get("seller"),
-        handover: params.get("handover"),
-        location: params.get("location"),
-        listingId: params.get("listingId")
-      });
-    }
-
     async function readSavedOrders() {
       try {
         const snapshot = await getDocs(collection(db, "orders"));
@@ -1228,13 +1214,19 @@
     }
 
     function getListingOrderStage(listing, savedOrders) {
-      const checkoutParams = getCheckoutParams(listing);
-      if (!checkoutParams) return null;
-
-      const savedOrder = savedOrders[getOrderStorageId(checkoutParams)];
-      return savedOrder && (savedOrder.stage === "paid" || savedOrder.stage === "completed")
-        ? savedOrder.stage
-        : null;
+      const matchingOrders = Object.values(savedOrders).filter(
+        (order) => order.listingId === listing.listingId
+      );
+      const activeOrder =
+        matchingOrders.find((order) => order.stage === "completed") ||
+        matchingOrders.find((order) => order.stage === "paid") ||
+        matchingOrders.find((order) => order.stage === "confirmed") ||
+        matchingOrders.find((order) =>
+          order.stage === "waiting" &&
+          Number.isFinite(Number(order.expiresAt)) &&
+          Number(order.expiresAt) > Date.now()
+        );
+      return activeOrder ? activeOrder.stage : null;
     }
 
     function renderListings() {
@@ -1293,7 +1285,7 @@
           <div class="listing-main">
             <div class="listing-top-row">
               <h3 class="listing-title">${escapeHTML(listing.passTitle)}</h3>
-              <span class="qty-badge">${orderStage === "completed" ? "Sold" : `${listing.qty} available`}</span>
+              <span class="qty-badge">${orderStage === "paid" || orderStage === "completed" ? "Sold" : orderStage === "waiting" || orderStage === "confirmed" ? "Reserved / Locked" : `${listing.qty} available`}</span>
             </div>
             <div class="seller-row">
               <span class="seller-avatar" aria-hidden="true">${escapeHTML(sellerInitial)}</span>
@@ -1313,10 +1305,10 @@
               <span class="price-note">per ticket</span>
               <span class="gate-comparison ${isDiscounted ? "gate-below" : "gate-equal"}">${gateText}</span>
             </div>
-            ${orderStage === "completed"
+            ${orderStage === "paid" || orderStage === "completed"
               ? `<button type="button" class="btn btn-secondary buy-pass-btn" disabled>Sold</button>`
-              : orderStage === "paid"
-              ? `<a href="checkout.html?${checkoutParams.toString()}" class="btn btn-success buy-pass-btn">Continue Handover</a>`
+              : orderStage === "waiting" || orderStage === "confirmed"
+              ? `<button type="button" class="btn btn-secondary buy-pass-btn" disabled>Reserved / Locked</button>`
               : `<button type="button" class="btn btn-success buy-pass-btn">Buy Ticket</button>`}
           </div>
         `;
@@ -1359,8 +1351,8 @@
       const [listings, orders] = await Promise.all([readSavedListings(), readSavedOrders()]);
       if (refreshVersion !== eventRefreshVersion) return;
       if (listings === null || orders === null) {
-        savedOrders = null;
-        renderListings();
+        showToast("Ticket listings or order status could not be refreshed. Showing the last verified state.");
+        if (savedOrders !== null) renderListings();
         return;
       }
 
@@ -1379,8 +1371,7 @@
       () => { void refreshEventData(); },
       (error) => {
         console.error("Unable to monitor seller listings in Firestore.", error);
-        savedOrders = null;
-        renderListings();
+        showToast("Live ticket listings could not be refreshed. Showing the last verified state.");
       }
     );
     onSnapshot(
@@ -1388,10 +1379,11 @@
       () => { void refreshEventData(); },
       (error) => {
         console.error("Unable to monitor order states in Firestore.", error);
-        savedOrders = null;
-        renderListings();
+        showToast("Live ticket order status could not be refreshed. Showing the last verified state.");
       }
     );
+    renderEventSummary();
+    renderListings();
     void refreshEventData();
   </script>
 </body>
