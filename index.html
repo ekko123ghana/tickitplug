@@ -501,6 +501,33 @@
       font-size: 0.9rem;
     }
 
+    .active-order-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding: 14px 16px;
+      border: 1px solid #b7ebd6;
+      border-radius: 12px;
+      background: var(--success-soft);
+      color: #065f46;
+    }
+
+    .active-order-banner[hidden] {
+      display: none;
+    }
+
+    .active-order-banner strong,
+    .active-order-banner span {
+      display: block;
+    }
+
+    .active-order-banner span {
+      margin-top: 2px;
+      font-size: 0.82rem;
+    }
+
     @media (min-width: 600px) {
       .events-grid {
         grid-template-columns: repeat(2, 1fr);
@@ -1118,6 +1145,7 @@
       <span id="resultsCount" class="results-count"></span>
     </div>
 
+    <div id="activeOrderBanner" class="active-order-banner" role="status" hidden></div>
     <div id="eventsGrid" class="events-grid"></div>
     <p id="firestoreStatus" class="firestore-status" role="alert" hidden></p>
 
@@ -1137,6 +1165,7 @@
       collection,
       db,
       getDocs,
+      getBuyerOrders,
       onSnapshot
     } from "./firebase.js";
 
@@ -1444,6 +1473,46 @@
     let eventsRefreshVersion = 0;
     let hasGoodFirestoreState = false;
     const firestoreStatus = document.getElementById("firestoreStatus");
+    const activeOrderBanner = document.getElementById("activeOrderBanner");
+
+    function renderActiveBuyerOrder(savedOrders) {
+      const activeOrder = getBuyerOrders()
+        .map((buyerOrder) => ({
+          ...buyerOrder,
+          savedOrder: savedOrders[buyerOrder.orderId]
+        }))
+        .find(({ savedOrder }) =>
+          savedOrder &&
+          (
+            savedOrder.stage === "confirmed" ||
+            savedOrder.stage === "paid" ||
+            (
+              savedOrder.stage === "waiting" &&
+              Number.isFinite(Number(savedOrder.expiresAt)) &&
+              Number(savedOrder.expiresAt) > Date.now()
+            )
+          )
+        );
+
+      if (!activeOrder) {
+        activeOrderBanner.hidden = true;
+        return;
+      }
+
+      const label = activeOrder.savedOrder.stage === "paid"
+        ? "Your ticket is paid and ready for handover"
+        : activeOrder.savedOrder.stage === "confirmed"
+          ? "Your seller has confirmed your ticket"
+          : "Your ticket reservation is still active";
+      activeOrderBanner.innerHTML = `
+        <div>
+          <strong>${label}</strong>
+          <span>Reopen your order to view meetup details and complete handover.</span>
+        </div>
+        <a class="btn btn-success" href="checkout.html?orderId=${encodeURIComponent(activeOrder.orderId)}">View My Active Order / Handover</a>
+      `;
+      activeOrderBanner.hidden = false;
+    }
 
     // Render Event Cards
     function renderEvents(list) {
@@ -1570,6 +1639,7 @@
         allEvents = getEventsWithUserListings(userListings, savedOrders);
         hasGoodFirestoreState = true;
       }
+      if (savedOrders !== null) renderActiveBuyerOrder(savedOrders);
       filterEvents();
     }
 
