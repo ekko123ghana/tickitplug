@@ -48,3 +48,64 @@ export function createOrderDocumentId() {
   }
   return `order_${globalThis.crypto.randomUUID()}`;
 }
+
+const BUYER_ORDERS_STORAGE_KEY = "tickitplug.buyerOrders.v1";
+
+export function getBuyerOrders() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BUYER_ORDERS_STORAGE_KEY) || "[]");
+    return Array.isArray(saved) ? saved.filter((entry) =>
+      entry &&
+      typeof entry === "object" &&
+      typeof entry.orderId === "string" &&
+      typeof entry.reservationToken === "string"
+    ) : [];
+  } catch (error) {
+    console.error("Unable to read saved buyer orders.", error);
+    return [];
+  }
+}
+
+export function getBuyerOrder(orderId) {
+  return getBuyerOrders().find((entry) => entry.orderId === orderId) || null;
+}
+
+export function saveBuyerOrder(order) {
+  if (
+    !order ||
+    typeof order.orderId !== "string" ||
+    typeof order.reservationToken !== "string"
+  ) {
+    return;
+  }
+
+  try {
+    const orders = getBuyerOrders().filter((entry) => entry.orderId !== order.orderId);
+    orders.unshift({
+      orderId: order.orderId,
+      reservationToken: order.reservationToken,
+      listingId: typeof order.listingId === "string" ? order.listingId : "",
+      event: typeof order.event === "string" ? order.event : "",
+      tier: typeof order.tier === "string" ? order.tier : "",
+      qty: Number.isFinite(Number(order.qty)) ? Number(order.qty) : 1,
+      priceGHS: Number.isFinite(Number(order.priceGHS)) ? Number(order.priceGHS) : 0,
+      seller: typeof order.seller === "string" ? order.seller : "",
+      handover: typeof order.handover === "string" ? order.handover : "",
+      location: typeof order.location === "string" ? order.location : "",
+      stage: typeof order.stage === "string" ? order.stage : "waiting",
+      updatedAt: Date.now()
+    });
+    localStorage.setItem(BUYER_ORDERS_STORAGE_KEY, JSON.stringify(orders.slice(0, 20)));
+  } catch (error) {
+    console.error("Unable to save the buyer order for re-entry.", error);
+  }
+}
+
+export function removeBuyerOrder(orderId) {
+  try {
+    const orders = getBuyerOrders().filter((entry) => entry.orderId !== orderId);
+    localStorage.setItem(BUYER_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  } catch (error) {
+    console.error("Unable to remove the completed buyer order.", error);
+  }
+}
