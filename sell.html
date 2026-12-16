@@ -615,6 +615,16 @@
       margin-top: 20px;
     }
 
+    .clear-listings-btn {
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      font-size: 0.82rem;
+    }
+
+    .clear-listings-btn[hidden] {
+      display: none;
+    }
+
     .active-listings-section .card-header h2 {
       font-size: 1.4rem;
       font-weight: 800;
@@ -866,6 +876,7 @@
         </svg>
         Back to Events
       </a>
+      <div id="accountControls"></div>
     </div>
   </header>
 
@@ -1025,6 +1036,7 @@
         <p>Review your ticket listings, prices, and expected payouts.</p>
       </div>
       <div class="card-body">
+        <button type="button" id="clearMyListingsBtn" class="btn btn-secondary clear-listings-btn" hidden>Clear My Listings</button>
         <div id="activeListingsList" class="active-listings-list" aria-live="polite"></div>
       </div>
     </section>
@@ -1078,7 +1090,11 @@
       db,
       deleteDoc,
       doc,
+      getDoc,
       getDocs,
+      getCurrentUser,
+      listenToAuthState,
+      mountAccountControls,
       onSnapshot,
       updateDoc
     } from "./firebase.js";
@@ -1179,10 +1195,13 @@
     const confirmationActions = confirmationCard.querySelector(".confirmation-actions");
     const toastEl = document.getElementById("toast");
     const activeListingsList = document.getElementById("activeListingsList");
+    const clearMyListingsBtn = document.getElementById("clearMyListingsBtn");
 
     let pendingListing = null;
     let pendingListingSaved = false;
     let activeListingsRenderVersion = 0;
+    let currentUser = getCurrentUser();
+    const accountControls = mountAccountControls("accountControls");
 
     let toastTimeout;
     function showToast(message) {
@@ -1208,7 +1227,7 @@
         (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
         typeof listing.location === "string" &&
         Number.isInteger(qty) &&
-        qty > 0 &&
+        (qty > 0 || listing.status === "sold") &&
         Number.isFinite(priceGHS) &&
         priceGHS > 0 &&
         Number.isFinite(gateGHS) &&
@@ -1232,6 +1251,7 @@
     }
 
     async function readOrdersStore() {
+      if (!currentUser) return {};
       try {
         const snapshot = await getDocs(collection(db, "orders"));
         const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
@@ -1245,6 +1265,7 @@
           ) {
             throw new TypeError("Firestore contains an invalid order state.");
           }
+
           return [orderDoc.id, order];
         }));
       } catch (error) {
@@ -1254,12 +1275,85 @@
       }
     }
 
+    async function syncSoldListings(listings, orders) {
+      if (!currentUser || orders === null) return;
+
+      await Promise.all(listings.map(async (listing) => {
+        const matchingOrders = Object.values(orders).filter(
+          (order) => order.listingId === listing.listingId
+        );
+        const isSold =
+          listing.sold === true ||
+          listing.status === "sold" ||
+          Number(listing.qty) <= 0 ||
+          matchingOrders.some((order) =>
+            order.stage === "completed" || order.stage === "paid"
+          );
+        const needsSync =
+          isSold &&
+          (
+            listing.sold !== true ||
+            listing.status !== "sold" ||
+            Number(listing.qty) !== 0 ||
+            listing.activeOrderId !== null ||
+            listing.reservedUntil !== null ||
+            listing.reservationToken !== null
+          );
+        if (!needsSync) return;
+
+        try {
+          await updateDoc(doc(db, "listings", listing.listingId), {
+            sold: true,
+            status: "sold",
+            qty: 0,
+            activeOrderId: null,
+            reservedUntil: null,
+            reservationToken: null
+          });
+          listing.sold = true;
+          listing.status = "sold";
+          listing.qty = 0;
+          listing.activeOrderId = null;
+          listing.reservedUntil = null;
+          listing.reservationToken = null;
+        } catch (error) {
+          console.error("Unable to synchronize the sold listing state.", error);
+        }
+      }));
+    }
+
+    async function readSellerProfiles(listings) {
+      const sellerIds = [...new Set(
+        listings
+          .map((listing) => listing.sellerUid)
+          .filter((sellerUid) => typeof sellerUid === "string" && sellerUid.length > 0)
+      )];
+      const entries = await Promise.all(sellerIds.map(async (sellerUid) => {
+        try {
+          const profileSnapshot = await getDoc(doc(db, "users", sellerUid));
+          return profileSnapshot.exists() ? [sellerUid, profileSnapshot.data()] : [sellerUid, null];
+        } catch (error) {
+          console.error("Unable to load seller profile.", error);
+          return [sellerUid, null];
+        }
+      }));
+      return Object.fromEntries(entries);
+    }
+
     function getOrderStageForListing(listing, orders) {
       const matchingOrders = Object.values(orders).filter(
         (order) => order.listingId === listing.listingId
       );
+      if (
+        listing.sold === true ||
+        listing.status === "sold" ||
+        Number(listing.qty) <= 0 ||
+        matchingOrders.some((order) => order.stage === "completed")
+      ) {
+        return "completed";
+      }
+
       const activeOrder =
-        matchingOrders.find((order) => order.stage === "completed") ||
         matchingOrders.find((order) => order.stage === "paid") ||
         matchingOrders.find((order) => order.stage === "confirmed") ||
         matchingOrders.find((order) =>
@@ -1285,6 +1379,11 @@
 
     async function savePendingListing() {
       if (pendingListingSaved) return true;
+      if (!currentUser) {
+        showToast("Sign in before publishing your ticket listing.");
+        accountControls?.open();
+        return false;
+      }
       if (!pendingListing) {
         showToast("Your listing preview is unavailable. Please review your listing again.");
         return false;
@@ -1293,6 +1392,7 @@
       try {
         await addDoc(collection(db, "listings"), {
           ...pendingListing,
+          sellerUid: currentUser.uid,
           createdAt: new Date().toISOString()
         });
         pendingListingSaved = true;
@@ -1307,6 +1407,7 @@
 
     async function renderActiveListings() {
       const renderVersion = ++activeListingsRenderVersion;
+      clearMyListingsBtn.hidden = !currentUser;
       const [listings, orders] = await Promise.all([readSellerListings(), readOrdersStore()]);
       if (renderVersion !== activeListingsRenderVersion) return;
       if (listings === null) {
@@ -1314,12 +1415,15 @@
         return;
       }
 
+      await syncSoldListings(listings, orders);
+
       const activeListings = listings
         .filter(isManageableListing)
         .map((listing) => ({
           listing,
           orderStage: orders === null ? null : getOrderStageForListing(listing, orders)
         }));
+      const sellerProfiles = await readSellerProfiles(listings);
 
       if (activeListings.length === 0) {
         activeListingsList.innerHTML = '<p class="active-listings-empty">No active ticket listings yet. Your published listings will appear here.</p>';
@@ -1330,12 +1434,33 @@
         const payout = calculateListingPayout(listing.priceGHS);
         const orderStatusUnavailable = orders === null;
         const completed = orderStage === "completed";
-        const locked = orderStatusUnavailable || completed || hasActiveOrder(orderStage);
+        const canManageListing = Boolean(
+          currentUser &&
+          (!listing.sellerUid || listing.sellerUid === currentUser.uid)
+        );
+        const locked = !canManageListing || orderStatusUnavailable || completed || hasActiveOrder(orderStage);
+        const sellerProfile = listing.sellerUid ? sellerProfiles[listing.sellerUid] : null;
+        const verificationLabel = sellerProfile?.emailVerified
+          ? "Email verified"
+          : "Unverified Seller";
+        const completedSales = sellerProfile && Number.isFinite(Number(sellerProfile.completedSales))
+          ? Number(sellerProfile.completedSales)
+          : 0;
+        const ratingCount = sellerProfile && Number.isFinite(Number(sellerProfile.ratingCount))
+          ? Number(sellerProfile.ratingCount)
+          : 0;
+        const ratingAvg = sellerProfile && Number.isFinite(Number(sellerProfile.ratingAvg))
+          ? Number(sellerProfile.ratingAvg)
+          : 0;
         const listingId = escapeHTML(listing.listingId);
         const editId = `listing-price-${listingId}`;
         const errorId = `listing-price-error-${listingId}`;
         const lockNote = orderStatusUnavailable
           ? "Order status could not be verified. Listing changes are disabled."
+          : !canManageListing
+            ? currentUser
+              ? "This listing belongs to another seller."
+              : "Sign in to manage your listings."
           : completed
             ? "Handover complete. Payout released."
             : "Editing and deleting are disabled while a buyer's order is active.";
@@ -1346,9 +1471,10 @@
               <div>
                 <h3 class="active-listing-title">${escapeHTML(listing.eventName)}</h3>
                 <span class="active-listing-tier">${escapeHTML(listing.ticketTier)}</span>
+                <span class="active-listing-tier">${escapeHTML(verificationLabel)} &bull; ${completedSales} completed sales &bull; ${ratingCount > 0 ? `${ratingAvg.toFixed(1)} &#9733; (${ratingCount} ratings)` : "No ratings yet"}</span>
               </div>
               <span class="active-listing-badge ${completed ? "completed" : locked ? "locked" : ""}">
-                ${completed ? "Completed" : locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
+                ${completed ? "Completed" : !canManageListing ? (currentUser ? "Not your listing" : "Sign in required") : locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
               </span>
             </div>
             <div class="active-listing-details">
@@ -1392,6 +1518,13 @@
           </article>
         `;
       }).join("");
+
+      if (!currentUser) {
+        activeListingsList.insertAdjacentHTML(
+          "afterbegin",
+          '<p class="active-listings-empty">Sign in to manage your listings. Edit Price and Delete are disabled for guests.</p>'
+        );
+      }
 
       activeListingsList.querySelectorAll(".active-listing-card").forEach((card) => {
         const listingId = card.dataset.listingId;
@@ -1517,6 +1650,73 @@
         });
       });
     }
+
+    clearMyListingsBtn.addEventListener("click", async () => {
+      const sellerUid = currentUser?.uid;
+      if (!sellerUid) {
+        showToast("Sign in to clear your listings.");
+        return;
+      }
+      if (!window.confirm("Permanently delete your listings and listings with no seller recorded? Listings belonging to another seller will be skipped.")) return;
+
+      clearMyListingsBtn.disabled = true;
+      let deleteOutcome = null;
+      try {
+        const listings = await readSellerListings();
+        if (listings === null) {
+          deleteOutcome = { error: "Listing data could not be loaded; no deletions were attempted." };
+        } else if (!currentUser || currentUser.uid !== sellerUid) {
+          deleteOutcome = { error: "Your account changed; no deletions were attempted." };
+        } else {
+          const eligibleListings = listings.filter((listing) =>
+            listing.sellerUid === sellerUid ||
+            listing.sellerUid === undefined ||
+            listing.sellerUid === null ||
+            (typeof listing.sellerUid === "string" && listing.sellerUid.trim() === "")
+          );
+          const skipped = listings.length - eligibleListings.length;
+          const results = await Promise.all(eligibleListings.map(async (listing) => {
+            try {
+              await deleteDoc(doc(db, "listings", listing.listingId));
+              return true;
+            } catch (error) {
+              console.error(`Unable to delete listing ${listing.listingId}.`, error);
+              return false;
+            }
+          }));
+          const deleted = results.filter(Boolean).length;
+          deleteOutcome = {
+            deleted,
+            blocked: results.length - deleted,
+            skipped
+          };
+        }
+      } catch (error) {
+        console.error("Unable to clear the seller's listings from Firestore.", error);
+        deleteOutcome = { error: "The listing cleanup could not be completed." };
+      } finally {
+        let buyerOrdersCleared = false;
+        try {
+          localStorage.removeItem("tickitplug.buyerOrders.v1");
+          buyerOrdersCleared = true;
+        } catch (error) {
+          console.error("Unable to clear saved buyer orders from local storage.", error);
+        }
+
+        const buyerOrdersMessage = buyerOrdersCleared
+          ? "Buyer order data cleared."
+          : "Buyer order data could not be cleared.";
+        if (deleteOutcome && deleteOutcome.error) {
+          showToast(`${deleteOutcome.error} ${buyerOrdersMessage}`);
+        } else if (deleteOutcome) {
+          showToast(
+            `Deleted ${deleteOutcome.deleted}; blocked ${deleteOutcome.blocked}; skipped ${deleteOutcome.skipped}. ${buyerOrdersMessage}`
+          );
+        }
+        clearMyListingsBtn.disabled = false;
+        await renderActiveListings();
+      }
+    });
 
     function restoreConfirmationPreview() {
       confirmationHeading.textContent = "Confirm Your Listing";
@@ -1929,27 +2129,48 @@
       showToast("Review your details and click Done to publish.");
     });
 
+    let ordersListenerUnsubscribe = null;
+
     // Initialize
+    listenToAuthState((user) => {
+      currentUser = user;
+      if (ordersListenerUnsubscribe) {
+        ordersListenerUnsubscribe();
+        ordersListenerUnsubscribe = null;
+      }
+
+      if (!user) {
+        void renderActiveListings();
+        return;
+      }
+
+      ordersListenerUnsubscribe = onSnapshot(
+        collection(db, "orders"),
+        () => { void renderActiveListings(); },
+        (error) => {
+          console.error("Unable to monitor order states in Firestore.", error);
+          showToast("Order status could not be verified. Listing changes are disabled.");
+        }
+      );
+      void renderActiveListings();
+    });
     renderEventDropdown();
     closeEventDropdown();
     updateHandoverUI();
     updatePayoutBreakdown();
-    onSnapshot(
-      collection(db, "listings"),
-      () => { void renderActiveListings(); },
-      (error) => {
-        console.error("Unable to monitor seller listings in Firestore.", error);
-        activeListingsList.innerHTML = '<p class="active-listings-empty">Listings could not be loaded from Firestore. Check your connection and database permissions.</p>';
-      }
-    );
-    onSnapshot(
-      collection(db, "orders"),
-      () => { void renderActiveListings(); },
-      (error) => {
-        console.error("Unable to monitor order states in Firestore.", error);
-        showToast("Order status could not be verified. Listing changes are disabled.");
-      }
-    );
+    let listingsListenerUnsubscribe = null;
+    function subscribeToListings() {
+      if (listingsListenerUnsubscribe) return;
+      listingsListenerUnsubscribe = onSnapshot(
+        collection(db, "listings"),
+        () => { void renderActiveListings(); },
+        (error) => {
+          console.error("Unable to monitor seller listings in Firestore.", error);
+          activeListingsList.innerHTML = '<p class="active-listings-empty">Listings could not be loaded from Firestore. Check your connection and database permissions.</p>';
+        }
+      );
+    }
+    subscribeToListings();
     void renderActiveListings();
   </script>
 </body>
