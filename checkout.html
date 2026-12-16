@@ -589,6 +589,55 @@
       margin: 0 auto 20px;
     }
 
+    .seller-rating {
+      max-width: 420px;
+      margin: 0 auto 20px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg);
+    }
+
+    .seller-rating-title {
+      margin-bottom: 8px;
+      font-weight: 800;
+    }
+
+    .seller-rating-stars {
+      display: flex;
+      justify-content: center;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+
+    .seller-rating-star {
+      padding: 2px 5px;
+      border: 0;
+      background: transparent;
+      color: #9ca3af;
+      font-size: 1.8rem;
+      cursor: pointer;
+    }
+
+    .seller-rating-star.selected {
+      color: #d97706;
+    }
+
+    .seller-rating-star:disabled {
+      cursor: default;
+    }
+
+    .seller-rating-status {
+      min-height: 1.2em;
+      margin: 8px 0 0 !important;
+      font-size: 0.82rem !important;
+    }
+
+    .seller-sales-sync-warning {
+      color: #92400e !important;
+      font-size: 0.82rem !important;
+    }
+
     .site-footer {
       border-top: 1px solid var(--border);
       background: var(--surface);
@@ -619,6 +668,7 @@
         </svg>
         Back to Event
       </a>
+      <div id="accountControls"></div>
     </div>
   </header>
 
@@ -803,6 +853,19 @@
       <p>
         You have confirmed receipt of your ticket. TickitPlug has released the payout to the seller. Enjoy the event!
       </p>
+      <p id="sellerSalesSyncWarning" class="seller-sales-sync-warning" hidden></p>
+      <div id="sellerRatingControl" class="seller-rating">
+        <div class="seller-rating-title">Rate your seller</div>
+        <div class="seller-rating-stars" role="group" aria-label="Rate your seller from one to five stars">
+          <button type="button" class="seller-rating-star" data-rating="1" aria-label="1 star" aria-pressed="false">&#9733;</button>
+          <button type="button" class="seller-rating-star" data-rating="2" aria-label="2 stars" aria-pressed="false">&#9733;</button>
+          <button type="button" class="seller-rating-star" data-rating="3" aria-label="3 stars" aria-pressed="false">&#9733;</button>
+          <button type="button" class="seller-rating-star" data-rating="4" aria-label="4 stars" aria-pressed="false">&#9733;</button>
+          <button type="button" class="seller-rating-star" data-rating="5" aria-label="5 stars" aria-pressed="false">&#9733;</button>
+        </div>
+        <button type="button" id="submitSellerRatingBtn" class="btn btn-secondary" disabled>Submit rating</button>
+        <p id="sellerRatingStatus" class="seller-rating-status" role="status" aria-live="polite"></p>
+      </div>
       <a href="index.html" class="btn btn-primary">Browse More Events</a>
     </section>
   </main>
@@ -821,6 +884,10 @@
       getDoc,
       getBuyerOrder,
       getDocs,
+      getCurrentUser,
+      listenToAuthState,
+      mountAccountControls,
+      onSnapshot,
       removeBuyerOrder,
       query,
       runTransaction,
@@ -869,40 +936,43 @@
     };
     let orderDocumentId = params.get("orderId") || "";
     let orderRef = null;
-    const listingRef = order.listingId ? doc(db, "listings", order.listingId) : null;
+    let listingRef = order.listingId ? doc(db, "listings", order.listingId) : null;
     let messagesRef = null;
     let reservationToken = params.get("reservationToken") || savedBuyerOrder?.reservationToken || "";
+    let currentUser = getCurrentUser();
+    const accountControls = mountAccountControls("accountControls");
 
-    const totalGHS = order.priceGHS * order.qty;
+    function renderOrderSummary() {
+      const totalGHS = order.priceGHS * order.qty;
+      document.getElementById("orderSummaryList").innerHTML = `
+        <div class="summary-item">
+          <span class="summary-label">Event</span>
+          <span class="summary-value">${escapeHTML(order.event)}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Ticket</span>
+          <span class="summary-value">${order.qty}x ${escapeHTML(order.tier)}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Seller</span>
+          <span class="summary-value">${escapeHTML(order.seller)}</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Buyer Fee</span>
+          <span class="summary-value" style="color: var(--success-text);">0 GHS (0%)</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Total</span>
+          <span class="summary-value" style="font-size: 1.05rem;">${formatGHS(totalGHS)}</span>
+        </div>
+      `;
+      document.getElementById("payNowBtn").textContent = `Pay ${formatGHS(totalGHS)} to Lock Ticket`;
+      document.getElementById("handoverLocationText").textContent = order.location;
+      document.getElementById("handoverMethodBadge").textContent = order.handover;
+      document.getElementById("chatSellerMeta").textContent = `${order.seller} • Just now`;
+    }
 
-    // Render Order Summary
-    document.getElementById("orderSummaryList").innerHTML = `
-      <div class="summary-item">
-        <span class="summary-label">Event</span>
-        <span class="summary-value">${escapeHTML(order.event)}</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Ticket</span>
-        <span class="summary-value">${order.qty}x ${escapeHTML(order.tier)}</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Seller</span>
-        <span class="summary-value">${escapeHTML(order.seller)}</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Buyer Fee</span>
-        <span class="summary-value" style="color: var(--success-text);">0 GHS (0%)</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Total</span>
-        <span class="summary-value" style="font-size: 1.05rem;">${formatGHS(totalGHS)}</span>
-      </div>
-    `;
-
-    document.getElementById("payNowBtn").textContent = `Pay ${formatGHS(totalGHS)} to Lock Ticket`;
-    document.getElementById("handoverLocationText").textContent = order.location;
-    document.getElementById("handoverMethodBadge").textContent = order.handover;
-    document.getElementById("chatSellerMeta").textContent = `${order.seller} • Just now`;
+    renderOrderSummary();
 
     const paymentStatusPill = document.getElementById("paymentStatusPill");
     const sellerStatusPill = document.getElementById("sellerStatusPill");
@@ -938,7 +1008,22 @@
     let chatHistory = [];
     let firestoreReady = false;
     let requestInProgress = false;
+    let ordersListenerUnsubscribe = null;
+    let messagesListenerUnsubscribe = null;
+    let messagesListenerOrderId = "";
+    let messagesListenerGeneration = 0;
+    let pendingRequestAfterSignIn = false;
+    let orderListenerRefreshInProgress = false;
+    let orderListenerRefreshPending = false;
+    let lastAppliedOrderFingerprint = "";
+    let sellerSalesSyncAttempted = false;
+    let sellerSalesSyncWarning = "";
+    let selectedSellerRating = 0;
     const firebaseError = document.getElementById("firebaseError");
+    const sellerRatingStars = document.querySelectorAll(".seller-rating-star");
+    const submitSellerRatingBtn = document.getElementById("submitSellerRatingBtn");
+    const sellerRatingStatus = document.getElementById("sellerRatingStatus");
+    const sellerSalesSyncWarningEl = document.getElementById("sellerSalesSyncWarning");
 
     function showFirebaseError(message) {
       firebaseError.textContent = message;
@@ -949,8 +1034,7 @@
       firebaseError.classList.add("hidden-block");
     }
 
-    async function readSavedOrderState() {
-      const orderSnapshot = await getDoc(orderRef);
+    async function processSavedOrderSnapshot(orderSnapshot) {
       if (!orderSnapshot.exists()) return null;
       const savedState = orderSnapshot.data();
       const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
@@ -963,8 +1047,35 @@
         throw new TypeError("Firestore contains an invalid order state.");
       }
 
-      if (savedState.listingId && savedState.listingId !== order.listingId) {
+      if (order.listingId && savedState.listingId && savedState.listingId !== order.listingId) {
         throw new TypeError("The saved order does not match this listing.");
+      }
+
+      if (!order.listingId && savedState.listingId) {
+        order.event = typeof savedState.event === "string" ? savedState.event : order.event;
+        order.tier = allowedTiers.includes(savedState.tier) ? savedState.tier : order.tier;
+        order.qty = Number.isInteger(Number(savedState.qty)) && Number(savedState.qty) > 0
+          ? Number(savedState.qty)
+          : order.qty;
+        order.priceGHS = Number.isFinite(Number(savedState.priceGHS)) && Number(savedState.priceGHS) > 0
+          ? Number(savedState.priceGHS)
+          : order.priceGHS;
+        order.seller = typeof savedState.seller === "string" ? savedState.seller : order.seller;
+        order.handover = allowedHandoverOptions.includes(savedState.handover)
+          ? savedState.handover
+          : order.handover;
+        order.location = typeof savedState.location === "string" ? savedState.location : order.location;
+        order.listingId = savedState.listingId;
+        listingRef = doc(db, "listings", order.listingId);
+        renderOrderSummary();
+      }
+
+      if (
+        savedState.buyerUid &&
+        currentUser &&
+        savedState.buyerUid !== currentUser.uid
+      ) {
+        return { unavailable: true };
       }
 
       if (
@@ -1008,10 +1119,16 @@
         ));
         messages = messagesSnapshot.docs.map((messageDoc) => messageDoc.data());
       }
-      if (messages.length === 0 && Array.isArray(savedState.chatMessages)) {
+      if (
+        messages.length === 0 &&
+        Array.isArray(savedState.chatMessages) &&
+        typeof savedState.senderUid === "string" &&
+        savedState.senderUid.trim().length > 0
+      ) {
         messages = savedState.chatMessages.map((text, index) => ({
           orderId: orderDocumentId,
           sender: "buyer",
+          senderUid: savedState.senderUid.trim(),
           text,
           createdAt: Date.now() + index
         }));
@@ -1021,7 +1138,9 @@
           message &&
           (message.sender === "buyer" || message.sender === "seller") &&
           typeof message.text === "string" &&
-          Number.isFinite(Number(message.createdAt))
+          Number.isFinite(Number(message.createdAt)) &&
+          typeof message.senderUid === "string" &&
+          message.senderUid.trim().length > 0
         )
       ) {
         throw new TypeError("Firestore contains an invalid handover chat message.");
@@ -1035,6 +1154,58 @@
         remainingSeconds,
         chatMessages: messages
       };
+    }
+
+    async function readSavedOrderState() {
+      return processSavedOrderSnapshot(await getDoc(orderRef));
+    }
+
+    function getOrderFingerprint(savedState) {
+      return JSON.stringify({
+        stage: savedState.stage,
+        expiresAt: savedState.expiresAt,
+        updatedAt: savedState.updatedAt,
+        reservationToken: savedState.reservationToken,
+        lastMessageAt: savedState.lastMessageAt
+      });
+    }
+
+    async function applyOrderSnapshot(orderSnapshot) {
+      if (
+        requestInProgress ||
+        orderListenerRefreshInProgress
+      ) {
+        orderListenerRefreshPending = true;
+        return;
+      }
+
+      orderListenerRefreshInProgress = true;
+      try {
+        const savedState = orderSnapshot.data();
+        if (!savedState) return;
+        const fingerprint = getOrderFingerprint(savedState);
+        if (fingerprint === lastAppliedOrderFingerprint) return;
+
+        const processedState = await processSavedOrderSnapshot(orderSnapshot);
+        if (!processedState) return;
+        lastAppliedOrderFingerprint = fingerprint;
+        restoreOrderState(processedState);
+        clearFirebaseError();
+      } catch (error) {
+        console.error("Could not refresh the order state from the live snapshot.", error);
+        showFirebaseError("Order progress could not be refreshed. Check your connection and database permissions.");
+      } finally {
+        orderListenerRefreshInProgress = false;
+        if (orderListenerRefreshPending) {
+          orderListenerRefreshPending = false;
+          if (currentUser && orderRef) {
+            void getDoc(orderRef).then(applyOrderSnapshot).catch((error) => {
+              console.error("Could not refresh the queued order snapshot.", error);
+              showFirebaseError("Order progress could not be refreshed. Check your connection and database permissions.");
+            });
+          }
+        }
+      }
     }
 
     function resetWaitingState() {
@@ -1120,17 +1291,34 @@
       paymentStatusPill.innerHTML = '<span class="pill-dot"></span> Payment Held Safely';
       step3Locked.classList.add("hidden-block");
       step3Unlocked.classList.remove("hidden-block");
+      subscribeToChatMessages();
     }
 
-    function showCompletedState() {
+    function showCompletedState(savedState = null) {
       document.getElementById("orderSummaryCard").style.display = "none";
       document.getElementById("step1Card").style.display = "none";
       document.getElementById("step2Card").style.display = "none";
       document.getElementById("step3Card").style.display = "none";
       document.getElementById("completedCard").classList.add("visible");
+      sellerSalesSyncWarningEl.textContent = sellerSalesSyncWarning;
+      sellerSalesSyncWarningEl.hidden = !sellerSalesSyncWarning;
+      renderSellerRating(savedState);
+      subscribeToChatMessages();
     }
 
     function restoreChatMessages() {
+      const uniqueMessages = [];
+      const seenMessages = new Set();
+      chatHistory.forEach((message) => {
+        const key = `${message.sender}\u0000${message.text}\u0000${Number(message.createdAt)}`;
+        if (seenMessages.has(key)) return;
+        seenMessages.add(key);
+        uniqueMessages.push(message);
+      });
+      chatHistory = uniqueMessages;
+
+      chatMessages.innerHTML = "";
+      chatMessages.appendChild(initialSellerGreeting.cloneNode(true));
       chatHistory.forEach((message) => {
         const bubble = document.createElement("div");
         bubble.className = message.sender === "seller"
@@ -1141,6 +1329,82 @@
         chatMessages.appendChild(bubble);
       });
       chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function stopChatMessagesListener() {
+      messagesListenerGeneration += 1;
+      if (messagesListenerUnsubscribe) {
+        messagesListenerUnsubscribe();
+        messagesListenerUnsubscribe = null;
+      }
+      messagesListenerOrderId = "";
+    }
+
+    function subscribeToChatMessages() {
+      if (
+        !currentUser ||
+        !messagesRef ||
+        !orderDocumentId ||
+        (flowStage !== "paid" && flowStage !== "completed")
+      ) {
+        return;
+      }
+      if (messagesListenerUnsubscribe && messagesListenerOrderId === orderDocumentId) return;
+
+      stopChatMessagesListener();
+      const subscribedOrderId = orderDocumentId;
+      const listenerGeneration = messagesListenerGeneration;
+      messagesListenerOrderId = subscribedOrderId;
+      messagesListenerUnsubscribe = onSnapshot(
+        messagesRef,
+        (snapshot) => {
+          if (
+            !currentUser ||
+            orderDocumentId !== subscribedOrderId ||
+            listenerGeneration !== messagesListenerGeneration
+          ) return;
+          const messages = snapshot.docs.map((messageDoc) => messageDoc.data());
+          if (!messages.every((message) =>
+            message &&
+            (message.sender === "buyer" || message.sender === "seller") &&
+            typeof message.text === "string" &&
+            Number.isFinite(Number(message.createdAt)) &&
+            typeof message.senderUid === "string" &&
+            message.senderUid.trim().length > 0
+          )) {
+            showFirebaseError("The handover chat contains an invalid message.");
+            return;
+          }
+          messages.sort((left, right) => Number(left.createdAt) - Number(right.createdAt));
+          if (messages.length > 0 || chatHistory.length === 0) {
+            chatHistory = messages;
+            restoreChatMessages();
+          }
+        },
+        (error) => {
+          if (listenerGeneration !== messagesListenerGeneration) return;
+          console.error("Could not monitor the handover chat in Firestore.", error);
+          showFirebaseError("Handover messages could not be monitored. Check your connection and database permissions.");
+        }
+      );
+    }
+
+    function renderSellerRating(savedState) {
+      const savedRating = Number(savedState?.sellerRating);
+      const alreadyRated = Number.isInteger(savedRating) && savedRating >= 1 && savedRating <= 5;
+      selectedSellerRating = alreadyRated ? savedRating : 0;
+      sellerRatingStars.forEach((star) => {
+        const rating = Number(star.dataset.rating);
+        star.classList.toggle("selected", rating <= selectedSellerRating);
+        star.setAttribute("aria-pressed", String(rating === selectedSellerRating));
+        star.disabled = alreadyRated || !currentUser;
+      });
+      submitSellerRatingBtn.disabled = alreadyRated || !currentUser || selectedSellerRating === 0;
+      sellerRatingStatus.textContent = alreadyRated
+        ? `Thanks for rating this seller ${savedRating} out of 5 stars.`
+        : currentUser
+          ? "Choose a rating from 1 to 5 stars."
+          : "Sign in to rate this seller.";
     }
 
     function restoreOrderState(savedState) {
@@ -1180,13 +1444,15 @@
       } else if (flowStage === "paid") {
         showPaidState();
       } else if (flowStage === "completed") {
-        showCompletedState();
+        showCompletedState(savedState);
+        void ensureSellerCompletedSales(savedState);
       }
     }
 
     const chatForm = document.getElementById("chatForm");
     const chatInput = document.getElementById("chatInput");
     const chatMessages = document.getElementById("chatMessages");
+    const initialSellerGreeting = chatMessages.firstElementChild.cloneNode(true);
 
     function normalizeOrderText(value) {
       return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -1207,11 +1473,18 @@
     }
 
     function updateOrderReferences() {
+      if (messagesListenerOrderId && messagesListenerOrderId !== orderDocumentId) {
+        stopChatMessagesListener();
+      }
       orderRef = doc(db, "orders", orderDocumentId);
       messagesRef = collection(db, "orders", orderDocumentId, "messages");
     }
 
     function startNewOrderAttempt() {
+      stopChatMessagesListener();
+      sellerSalesSyncAttempted = false;
+      sellerSalesSyncWarning = "";
+      selectedSellerRating = 0;
       orderDocumentId = createOrderDocumentId();
       reservationToken = window.crypto.randomUUID();
       params.set("orderId", orderDocumentId);
@@ -1373,7 +1646,11 @@
         if (!validateListingForOrder(listing)) {
           throw reservationError("The ticket details have changed. Return to the event and choose an available listing.");
         }
-        if (listing.sold === true) {
+        if (
+          listing.sold === true ||
+          listing.status === "sold" ||
+          Number(listing.qty) <= 0
+        ) {
           throw reservationError("This ticket has already been sold.");
         }
 
@@ -1424,6 +1701,19 @@
         ) {
           return Math.ceil((existingOrder.expiresAt - now) / 1000);
         }
+
+        const staleReservedQty = staleOrder &&
+          staleOrder.stage === "waiting" &&
+          Number.isFinite(Number(staleOrder.expiresAt)) &&
+          Number(staleOrder.expiresAt) <= now
+          ? (Number(staleOrder.reservedQty) || Number(staleOrder.qty) || order.qty)
+          : 0;
+        const availableQty = Number(listing.qty) + staleReservedQty;
+        const remainingQty = availableQty - order.qty;
+        if (remainingQty < 0) {
+          throw reservationError("There are not enough tickets available for this reservation.");
+        }
+
         if (existingOrder && existingOrder.stage === "confirmed") {
           throw reservationError("The seller has already confirmed this request.");
         }
@@ -1445,8 +1735,10 @@
           handover: order.handover,
           location: order.location,
           listingId: order.listingId,
+          buyerUid: currentUser.uid,
           reservationToken: token,
           activeOrderId: orderDocumentId,
+          reservedQty: order.qty,
           stage: "waiting",
           remainingSeconds: 10 * 60,
           expiresAt,
@@ -1457,7 +1749,10 @@
           reservationToken: token,
           activeOrderId: orderDocumentId,
           reservedUntil: expiresAt,
-          reservedQty: order.qty
+          reservedQty: order.qty,
+          qty: remainingQty,
+          status: "reserved",
+          sold: false
         });
         return 10 * 60;
       });
@@ -1479,6 +1774,10 @@
         }
         const savedState = orderSnapshot.data();
         const listing = listingSnapshot.data();
+        const buyerProfileRef = currentUser ? doc(db, "users", currentUser.uid) : null;
+        const buyerProfileSnapshot = buyerProfileRef
+          ? await transaction.get(buyerProfileRef)
+          : null;
         if (savedState.reservationToken !== reservationToken) {
           throw reservationError("This request is no longer active in this browser.");
         }
@@ -1517,13 +1816,25 @@
           (nextStage === "initial" || nextStage === "expired") &&
           listing.reservationToken === reservationToken
         ) {
+          const restoredQty = Number(listing.qty) +
+            (Number(savedState.reservedQty) || Number(savedState.qty) || 0);
           transaction.update(listingRef, {
             reservationToken: null,
+            activeOrderId: null,
             reservedUntil: null,
-            reservedQty: 0
+            reservedQty: 0,
+            qty: restoredQty,
+            status: "active",
+            sold: false
           });
         } else if (nextStage === "confirmed" || nextStage === "paid") {
-          transaction.update(listingRef, { reservedUntil: null });
+          const remainingQty = Number(listing.qty);
+          transaction.update(listingRef, {
+            reservedUntil: null,
+            qty: remainingQty,
+            status: "reserved",
+            sold: false
+          });
         } else if (nextStage === "completed") {
           transaction.update(listingRef, {
             sold: true,
@@ -1531,18 +1842,167 @@
             activeOrderId: null,
             reservationToken: null,
             reservedQty: 0,
+            qty: 0,
+            status: "sold",
             swapsCompleted: (Number(listing.swapsCompleted) || 0) + 1
           });
+          if (buyerProfileRef) {
+            const completedBuys = buyerProfileSnapshot?.exists()
+              ? Number(buyerProfileSnapshot.data().completedBuys) || 0
+              : 0;
+            transaction.set(buyerProfileRef, {
+              completedBuys: completedBuys + 1,
+              updatedAt: now
+            }, { merge: true });
+          }
         }
         return true;
       });
       if (nextStage === "completed") {
         removeBuyerOrder(orderDocumentId);
+        await ensureSellerCompletedSales();
       } else {
         storeBuyerOrder(nextStage);
       }
+      if (nextStage === "initial" || nextStage === "expired") {
+        lastAppliedOrderFingerprint = "";
+      }
       return true;
     }
+
+    async function ensureSellerCompletedSales(savedState = null) {
+      if (sellerSalesSyncAttempted || savedState?.sellerSalesCounted === true) return;
+      if (!currentUser) return;
+      sellerSalesSyncAttempted = true;
+      try {
+        await runTransaction(db, async (transaction) => {
+          const orderSnapshot = await transaction.get(orderRef);
+          const listingSnapshot = await transaction.get(listingRef);
+          if (!orderSnapshot.exists() || !listingSnapshot.exists()) {
+            throw reservationError("The completed order or listing could not be found.");
+          }
+          const savedOrder = orderSnapshot.data();
+          if (savedOrder.stage !== "completed") {
+            throw reservationError("Seller sales can only be recorded after handover completion.");
+          }
+          if (savedOrder.sellerSalesCounted === true) return;
+          if (savedOrder.buyerUid !== currentUser?.uid) {
+            throw reservationError("Only the buyer who completed this handover can record the sale.");
+          }
+
+          const sellerUid = listingSnapshot.data().sellerUid;
+          if (typeof sellerUid !== "string" || !sellerUid) {
+            throw reservationError("The seller profile is unavailable for completed-sale tracking.");
+          }
+          const sellerProfileRef = doc(db, "users", sellerUid);
+          const sellerProfileSnapshot = await transaction.get(sellerProfileRef);
+          const completedSales = sellerProfileSnapshot.exists()
+            ? Number(sellerProfileSnapshot.data().completedSales) || 0
+            : 0;
+          transaction.set(sellerProfileRef, {
+            uid: sellerUid,
+            completedSales: completedSales + 1,
+            updatedAt: Date.now()
+          }, { merge: true });
+          transaction.update(orderRef, {
+            sellerSalesCounted: true,
+            sellerSalesCountedAt: Date.now()
+          });
+        });
+        sellerSalesSyncWarning = "";
+      } catch (error) {
+        console.error("Unable to update the seller's completed sales count.", error);
+        sellerSalesSyncWarning = "Handover is complete, but the seller's completed-sales count could not be updated.";
+      }
+
+      sellerSalesSyncWarningEl.textContent = sellerSalesSyncWarning;
+      sellerSalesSyncWarningEl.hidden = !sellerSalesSyncWarning;
+    }
+
+    async function submitSellerRating() {
+      if (!currentUser || !orderRef || !listingRef || selectedSellerRating < 1 || selectedSellerRating > 5) {
+        sellerRatingStatus.textContent = "Choose a rating and sign in before submitting.";
+        return;
+      }
+
+      const buyerUid = currentUser.uid;
+      const rating = selectedSellerRating;
+      submitSellerRatingBtn.disabled = true;
+      sellerRatingStars.forEach((star) => { star.disabled = true; });
+      sellerRatingStatus.textContent = "Saving your rating...";
+      try {
+        await runTransaction(db, async (transaction) => {
+          const orderSnapshot = await transaction.get(orderRef);
+          const listingSnapshot = await transaction.get(listingRef);
+          if (!orderSnapshot.exists() || !listingSnapshot.exists()) {
+            throw reservationError("The completed order or listing could not be found.");
+          }
+          const savedOrder = orderSnapshot.data();
+          if (
+            savedOrder.stage !== "completed" ||
+            savedOrder.buyerUid !== buyerUid ||
+            savedOrder.reservationToken !== reservationToken
+          ) {
+            throw reservationError("Only the buyer who completed this handover can rate the seller.");
+          }
+          if (savedOrder.sellerRating !== undefined && savedOrder.sellerRating !== null) {
+            throw reservationError("A seller rating has already been submitted for this order.");
+          }
+
+          const sellerUid = listingSnapshot.data().sellerUid;
+          if (typeof sellerUid !== "string" || !sellerUid || sellerUid === buyerUid) {
+            throw reservationError("This order does not have a rateable seller profile.");
+          }
+          const sellerProfileRef = doc(db, "users", sellerUid);
+          const sellerProfileSnapshot = await transaction.get(sellerProfileRef);
+          const profile = sellerProfileSnapshot.exists() ? sellerProfileSnapshot.data() : {};
+          const ratingCount = Number.isInteger(Number(profile.ratingCount)) &&
+            Number(profile.ratingCount) >= 0
+            ? Number(profile.ratingCount)
+            : 0;
+          const ratingAvg = Number.isFinite(Number(profile.ratingAvg)) &&
+            Number(profile.ratingAvg) >= 0
+            ? Number(profile.ratingAvg)
+            : 0;
+          const nextRatingCount = ratingCount + 1;
+          const nextRatingAvg =
+            (ratingAvg * ratingCount + rating) / nextRatingCount;
+
+          transaction.set(sellerProfileRef, {
+            uid: sellerUid,
+            ratingCount: nextRatingCount,
+            ratingAvg: nextRatingAvg,
+            updatedAt: Date.now()
+          }, { merge: true });
+          transaction.update(orderRef, {
+            sellerRating: rating,
+            sellerRatingByUid: buyerUid,
+            sellerRatingAt: Date.now()
+          });
+        });
+        renderSellerRating({ sellerRating: rating });
+      } catch (error) {
+        console.error("Unable to save the seller rating.", error);
+        sellerRatingStatus.textContent = error?.message ||
+          "Your rating could not be saved. Check your connection and database permissions.";
+        sellerRatingStars.forEach((star) => { star.disabled = !currentUser; });
+        submitSellerRatingBtn.disabled = selectedSellerRating === 0;
+      }
+    }
+
+    sellerRatingStars.forEach((star) => {
+      star.addEventListener("click", () => {
+        selectedSellerRating = Number(star.dataset.rating);
+        sellerRatingStars.forEach((item) => {
+          const rating = Number(item.dataset.rating);
+          item.classList.toggle("selected", rating <= selectedSellerRating);
+          item.setAttribute("aria-pressed", String(rating === selectedSellerRating));
+        });
+        sellerRatingStatus.textContent = `You selected ${selectedSellerRating} out of 5 stars.`;
+        submitSellerRatingBtn.disabled = !currentUser || selectedSellerRating === 0;
+      });
+    });
+    submitSellerRatingBtn.addEventListener("click", submitSellerRating);
 
     function showWaitingState() {
       resetWaitingState();
@@ -1577,7 +2037,20 @@
     }
 
     async function beginRequest() {
-      if (!firestoreReady || requestInProgress) return;
+      if (requestInProgress) return;
+      if (!currentUser) {
+        pendingRequestAfterSignIn = true;
+        showFirebaseError("Sign in before starting a ticket reservation.");
+        accountControls?.onAuthenticated(() => {
+          pendingRequestAfterSignIn = true;
+        });
+        accountControls?.open();
+        return;
+      }
+      if (!firestoreReady) {
+        showFirebaseError("Order setup is still loading. Please try again in a moment.");
+        return;
+      }
       requestInProgress = true;
       requestBuyBtn.disabled = true;
       requestAgainBtn.disabled = true;
@@ -1656,22 +2129,27 @@
         showFirebaseError("Handover chat is available after payment is held.");
         return;
       }
+      if (!currentUser) {
+        showFirebaseError("Sign in to send a handover message.");
+        return;
+      }
 
       const message = {
         orderId: orderDocumentId,
         sender: "buyer",
+        senderUid: currentUser.uid,
         text,
         createdAt: Date.now()
       };
       try {
         await addDoc(messagesRef, message);
-        chatHistory.push(message);
-        const bubble = document.createElement("div");
-        bubble.className = "chat-bubble chat-buyer";
-        bubble.innerHTML = `${escapeHTML(text)}<span class="chat-meta">You &bull; ${new Date(message.createdAt).toLocaleString()}</span>`;
-        chatMessages.appendChild(bubble);
+        const messageKey = `${message.sender}\u0000${message.text}\u0000${message.createdAt}`;
+        const alreadyRendered = chatHistory.some((savedMessage) =>
+          `${savedMessage.sender}\u0000${savedMessage.text}\u0000${Number(savedMessage.createdAt)}` === messageKey
+        );
+        if (!alreadyRendered) chatHistory.push(message);
+        restoreChatMessages();
         chatInput.value = "";
-        chatMessages.scrollTop = chatMessages.scrollHeight;
         try {
           await updateDoc(orderRef, {
             lastMessageAt: message.createdAt,
@@ -1711,6 +2189,7 @@
     });
 
     async function initializeCheckout() {
+      if (!currentUser) return false;
       try {
         showFirebaseError("Loading order status...");
         if (!orderDocumentId) orderDocumentId = createOrderDocumentId();
@@ -1734,16 +2213,55 @@
         const savedState = await readSavedOrderState();
         firestoreReady = true;
         restoreOrderState(savedState);
+        if (savedState) lastAppliedOrderFingerprint = getOrderFingerprint(savedState);
         if (!(savedState && savedState.unavailable)) clearFirebaseError();
         requestBuyBtn.disabled = Boolean(savedState && savedState.unavailable);
+        return true;
       } catch (error) {
         console.error("Could not load the order state from Firestore.", error);
         showFirebaseError("Order progress could not be loaded from Firestore. Check your connection and database permissions.");
         requestBuyBtn.disabled = true;
+        return false;
       }
     }
 
-    void initializeCheckout();
+    listenToAuthState((user) => {
+      currentUser = user;
+      if (ordersListenerUnsubscribe) {
+        ordersListenerUnsubscribe();
+        ordersListenerUnsubscribe = null;
+      }
+      stopChatMessagesListener();
+
+      if (!user) {
+        firestoreReady = false;
+        requestBuyBtn.disabled = false;
+        clearFirebaseError();
+        return;
+      }
+
+      if (user && firebaseError.textContent === "Sign in before starting a ticket reservation.") {
+        clearFirebaseError();
+      }
+      void initializeCheckout().then((initialized) => {
+        if (!initialized || !currentUser || !orderRef) return;
+        if (pendingRequestAfterSignIn) {
+          pendingRequestAfterSignIn = false;
+          void beginRequest();
+        }
+        ordersListenerUnsubscribe = onSnapshot(
+          orderRef,
+          (orderSnapshot) => {
+            if (!currentUser || !orderRef) return;
+            void applyOrderSnapshot(orderSnapshot);
+          },
+          (error) => {
+            console.error("Could not monitor the order state in Firestore.", error);
+            showFirebaseError("Order progress could not be monitored. Check your connection and database permissions.");
+          }
+        );
+      });
+    });
   </script>
 </body>
 </html>
