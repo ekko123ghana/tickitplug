@@ -1016,6 +1016,7 @@
       <a href="sell.html" id="sellTicketBtn" class="btn btn-primary">
         + Sell a Ticket
       </a>
+      <div id="accountControls"></div>
     </div>
   </header>
 
@@ -1164,9 +1165,14 @@
     import {
       collection,
       db,
+      doc,
       getDocs,
       getBuyerOrders,
-      onSnapshot
+      getCurrentUser,
+      listenToAuthState,
+      mountAccountControls,
+      onSnapshot,
+      updateDoc
     } from "./firebase.js";
 
     const eventsData = [
@@ -1309,7 +1315,7 @@
             typeof listing.ticketTier === "string" &&
             (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
             Number.isInteger(qty) &&
-            qty > 0 &&
+            qty >= 0 &&
             Number.isFinite(priceGHS) &&
             priceGHS > 0 &&
             Number.isFinite(gateGHS) &&
@@ -1340,6 +1346,7 @@
     }
 
     async function readSavedOrders() {
+      if (!getCurrentUser()) return {};
       try {
         const snapshot = await getDocs(collection(db, "orders"));
         return Object.fromEntries(snapshot.docs.map((orderDoc) => {
@@ -1360,7 +1367,66 @@
       }
     }
 
+    async function syncSoldListings(listings, savedOrders) {
+      if (!getCurrentUser() || savedOrders === null) return;
+
+      await Promise.all(listings.map(async (listing) => {
+        const matchingOrders = Object.values(savedOrders).filter(
+          (order) => order.listingId === listing.listingId
+        );
+        const isSold =
+          listing.sold === true ||
+          listing.status === "sold" ||
+          matchingOrders.some((order) => order.stage === "completed");
+        const needsSync =
+          isSold &&
+          (
+            listing.sold !== true ||
+            listing.status !== "sold" ||
+            Number(listing.qty) !== 0 ||
+            listing.activeOrderId !== null ||
+            listing.reservedUntil !== null ||
+            listing.reservationToken !== null
+          );
+        if (!needsSync) return;
+
+        try {
+          await updateDoc(doc(db, "listings", listing.listingId), {
+            sold: true,
+            status: "sold",
+            qty: 0,
+            activeOrderId: null,
+            reservedUntil: null,
+            reservationToken: null
+          });
+          listing.sold = true;
+          listing.status = "sold";
+          listing.qty = 0;
+          listing.activeOrderId = null;
+          listing.reservedUntil = null;
+          listing.reservationToken = null;
+        } catch (error) {
+          console.error("Unable to synchronize the sold listing state.", error);
+        }
+      }));
+    }
+
+    function isListingUnavailable(listing) {
+      return (
+        listing.sold === true ||
+        listing.status === "sold" ||
+        (
+          Number(listing.qty) <= 0 &&
+          listing.status !== "reserved"
+        )
+      );
+    }
+
     function getListingOrderStage(listing, savedOrders) {
+      if (isListingUnavailable(listing)) {
+        return "completed";
+      }
+
       const matchingOrders = Object.values(savedOrders).filter(
         (order) => order.listingId === listing.listingId
       );
@@ -1373,7 +1439,23 @@
           Number.isFinite(Number(order.expiresAt)) &&
           Number(order.expiresAt) > Date.now()
         );
-      return activeOrder ? activeOrder.stage : null;
+      if (activeOrder) return activeOrder.stage;
+
+      const hasActiveListingLock =
+        (
+          listing.status === "reserved" &&
+          (
+            (typeof listing.activeOrderId === "string" &&
+              listing.activeOrderId.length > 0) ||
+            (typeof listing.reservationToken === "string" &&
+              listing.reservationToken.length > 0)
+          ) &&
+          (
+            !Number.isFinite(Number(listing.reservedUntil)) ||
+            Number(listing.reservedUntil) > Date.now()
+          )
+        );
+      return hasActiveListingLock ? "waiting" : null;
     }
 
     function createCustomEvent(listings, savedOrders) {
@@ -1474,6 +1556,7 @@
     let hasGoodFirestoreState = false;
     const firestoreStatus = document.getElementById("firestoreStatus");
     const activeOrderBanner = document.getElementById("activeOrderBanner");
+    mountAccountControls("accountControls");
 
     function renderActiveBuyerOrder(savedOrders) {
       const activeOrder = getBuyerOrders()
@@ -1635,6 +1718,7 @@
         firestoreStatus.hidden = false;
         if (!hasGoodFirestoreState) allEvents = eventsData;
       } else {
+        await syncSoldListings(userListings, savedOrders);
         firestoreStatus.hidden = true;
         allEvents = getEventsWithUserListings(userListings, savedOrders);
         hasGoodFirestoreState = true;
@@ -1643,24 +1727,42 @@
       filterEvents();
     }
 
-    onSnapshot(
-      collection(db, "listings"),
-      () => { void refreshEventsFromFirestore(); },
-      (error) => {
-        console.error("Unable to monitor seller listings in Firestore.", error);
-        firestoreStatus.textContent = "Live ticket counts could not be loaded from Firestore. Check your connection and database permissions.";
-        firestoreStatus.hidden = false;
+    let listingsListenerUnsubscribe = null;
+    function subscribeToListings() {
+      if (listingsListenerUnsubscribe) return;
+      listingsListenerUnsubscribe = onSnapshot(
+        collection(db, "listings"),
+        () => { void refreshEventsFromFirestore(); },
+        (error) => {
+          console.error("Unable to monitor seller listings in Firestore.", error);
+          firestoreStatus.textContent = "Live ticket counts could not be loaded from Firestore. Check your connection and database permissions.";
+          firestoreStatus.hidden = false;
+        }
+      );
+    }
+    subscribeToListings();
+    let ordersListenerUnsubscribe = null;
+    listenToAuthState((user) => {
+      if (ordersListenerUnsubscribe) {
+        ordersListenerUnsubscribe();
+        ordersListenerUnsubscribe = null;
       }
-    );
-    onSnapshot(
-      collection(db, "orders"),
-      () => { void refreshEventsFromFirestore(); },
-      (error) => {
-        console.error("Unable to monitor order states in Firestore.", error);
-        firestoreStatus.textContent = "Live ticket counts could not be loaded from Firestore. Check your connection and database permissions.";
-        firestoreStatus.hidden = false;
+      if (!user) {
+        renderActiveBuyerOrder({});
+        void refreshEventsFromFirestore();
+        return;
       }
-    );
+      ordersListenerUnsubscribe = onSnapshot(
+        collection(db, "orders"),
+        () => { void refreshEventsFromFirestore(); },
+        (error) => {
+          console.error("Unable to monitor order states in Firestore.", error);
+          firestoreStatus.textContent = "Live ticket counts could not be loaded from Firestore. Check your connection and database permissions.";
+          firestoreStatus.hidden = false;
+        }
+      );
+      void refreshEventsFromFirestore();
+    });
     renderEvents(eventsData);
     void refreshEventsFromFirestore();
   </script>
