@@ -536,6 +536,24 @@
       font-weight: 700;
     }
 
+    .verified-badge,
+    .unverified-badge {
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 800;
+    }
+
+    .verified-badge {
+      background: var(--success-soft);
+      color: var(--success-text);
+    }
+
+    .unverified-badge {
+      background: #f1f5f9;
+      color: var(--text-muted);
+    }
+
     .handover-meetup {
       background: var(--primary-soft);
       color: var(--primary-hover);
@@ -841,6 +859,7 @@
       <a href="sell.html" id="sellTicketBtn" class="btn btn-primary">
         + Sell a Ticket
       </a>
+      <div id="accountControls"></div>
     </div>
   </header>
 
@@ -901,9 +920,15 @@
     import {
       collection,
       db,
+      doc,
+      getDoc,
       getDocs,
       getBuyerOrders,
-      onSnapshot
+      getCurrentUser,
+      listenToAuthState,
+      mountAccountControls,
+      onSnapshot,
+      updateDoc
     } from "./firebase.js";
 
     const eventsCatalog = [
@@ -1049,6 +1074,7 @@
     const resetFilterBtn = document.getElementById("resetFilterBtn");
     const toastEl = document.getElementById("toast");
     const activeOrderBanner = document.getElementById("activeOrderBanner");
+    mountAccountControls("accountControls");
 
     let toastTimeout;
     function showToast(message) {
@@ -1117,6 +1143,7 @@
     let activeEvent = getSelectedEvent(savedUserListings);
     let activeEventListings = activeEvent.listings.slice();
     let savedOrders = {};
+    let savedSellerProfiles = {};
     let eventRefreshVersion = 0;
 
     function isValidSavedListing(listing) {
@@ -1132,7 +1159,7 @@
         (listing.handoverMethod === "Public Meetup" ||
           listing.handoverMethod === "Venue Gate") &&
         Number.isInteger(qty) &&
-        qty > 0 &&
+        qty >= 0 &&
         Number.isFinite(priceGHS) &&
         priceGHS > 0 &&
         Number.isFinite(gateGHS) &&
@@ -1164,6 +1191,7 @@
           listingId: listing.listingId,
           qty: Number(listing.qty),
           seller: typeof listing.seller === "string" ? listing.seller : "You",
+          sellerUid: typeof listing.sellerUid === "string" ? listing.sellerUid : "",
           rating: typeof listing.rating === "string" ? listing.rating : "5.0",
           swapsCompleted: Number.isFinite(Number(listing.swapsCompleted))
             ? Number(listing.swapsCompleted)
@@ -1171,8 +1199,53 @@
           handoverMethod: listing.handoverMethod,
           location: listing.location,
           priceGHS: Number(listing.priceGHS),
-          gateGHS: Number(listing.gateGHS)
+          gateGHS: Number(listing.gateGHS),
+          sold: listing.sold === true,
+          status: listing.status,
+          reservationToken: listing.reservationToken,
+          reservedUntil: listing.reservedUntil,
+          activeOrderId: listing.activeOrderId
         }));
+    }
+
+    async function readSellerProfiles(listings) {
+      const sellerIds = [...new Set(
+        listings
+          .map((listing) => listing.sellerUid)
+          .filter((sellerUid) => typeof sellerUid === "string" && sellerUid.length > 0)
+      )];
+      const entries = await Promise.all(sellerIds.map(async (sellerUid) => {
+        try {
+          const profileSnapshot = await getDoc(doc(db, "users", sellerUid));
+          return profileSnapshot.exists() ? [sellerUid, profileSnapshot.data()] : [sellerUid, null];
+        } catch (error) {
+          console.error("Unable to load seller profile.", error);
+          return [sellerUid, null];
+        }
+      }));
+      return Object.fromEntries(entries);
+    }
+
+    function getSellerProfile(listing) {
+      return listing.sellerUid ? savedSellerProfiles[listing.sellerUid] : null;
+    }
+
+    function getSellerVerification(listing) {
+      const profile = getSellerProfile(listing);
+      const emailVerified = Boolean(profile && profile.emailVerified);
+      return {
+        verified: emailVerified,
+        label: emailVerified ? "Email verified" : "Unverified Seller",
+        completedSales: profile && Number.isFinite(Number(profile.completedSales))
+          ? Number(profile.completedSales)
+          : listing.swapsCompleted,
+        ratingCount: profile && Number.isFinite(Number(profile.ratingCount))
+          ? Number(profile.ratingCount)
+          : 0,
+        ratingAvg: profile && Number.isFinite(Number(profile.ratingAvg)) && Number(profile.ratingAvg) > 0
+          ? Number(profile.ratingAvg)
+          : (Number(listing.rating) || 0)
+      };
     }
 
     function renderEventSummary() {
@@ -1260,6 +1333,7 @@
     }
 
     async function readSavedOrders() {
+      if (!getCurrentUser()) return {};
       try {
         const snapshot = await getDocs(collection(db, "orders"));
         const validStages = ["initial", "waiting", "expired", "confirmed", "paid", "completed"];
@@ -1282,12 +1356,74 @@
       }
     }
 
+    async function syncSoldListings(listings, savedOrders) {
+      if (!getCurrentUser() || savedOrders === null) return;
+
+      await Promise.all(listings.map(async (listing) => {
+        const matchingOrders = Object.values(savedOrders).filter(
+          (order) => order.listingId === listing.listingId
+        );
+        const isSold =
+          listing.sold === true ||
+          listing.status === "sold" ||
+          matchingOrders.some((order) => order.stage === "completed");
+        const needsSync =
+          isSold &&
+          (
+            listing.sold !== true ||
+            listing.status !== "sold" ||
+            Number(listing.qty) !== 0 ||
+            listing.activeOrderId !== null ||
+            listing.reservedUntil !== null ||
+            listing.reservationToken !== null
+          );
+        if (!needsSync) return;
+
+        try {
+          await updateDoc(doc(db, "listings", listing.listingId), {
+            sold: true,
+            status: "sold",
+            qty: 0,
+            activeOrderId: null,
+            reservedUntil: null,
+            reservationToken: null
+          });
+          listing.sold = true;
+          listing.status = "sold";
+          listing.qty = 0;
+          listing.activeOrderId = null;
+          listing.reservedUntil = null;
+          listing.reservationToken = null;
+        } catch (error) {
+          console.error("Unable to synchronize the sold listing state.", error);
+        }
+      }));
+    }
+
+    function isListingUnavailable(listing) {
+      return (
+        listing.sold === true ||
+        listing.status === "sold" ||
+        (
+          Number(listing.qty) <= 0 &&
+          listing.status !== "reserved"
+        )
+      );
+    }
+
     function getListingOrderStage(listing, savedOrders) {
+      if (isListingUnavailable(listing)) {
+        return "completed";
+      }
+
       const matchingOrders = Object.values(savedOrders).filter(
         (order) => order.listingId === listing.listingId
       );
+      if (matchingOrders.some((order) => order.stage === "completed")) {
+        return "completed";
+      }
+
       const activeOrder =
-        matchingOrders.find((order) => order.stage === "completed") ||
         matchingOrders.find((order) => order.stage === "paid") ||
         matchingOrders.find((order) => order.stage === "confirmed") ||
         matchingOrders.find((order) =>
@@ -1295,7 +1431,23 @@
           Number.isFinite(Number(order.expiresAt)) &&
           Number(order.expiresAt) > Date.now()
         );
-      return activeOrder ? activeOrder.stage : null;
+      if (activeOrder) return activeOrder.stage;
+
+      const hasActiveListingLock =
+        (
+          listing.status === "reserved" &&
+          (
+            (typeof listing.activeOrderId === "string" &&
+              listing.activeOrderId.length > 0) ||
+            (typeof listing.reservationToken === "string" &&
+              listing.reservationToken.length > 0)
+          ) &&
+          (
+            !Number.isFinite(Number(listing.reservedUntil)) ||
+            Number(listing.reservedUntil) > Date.now()
+          )
+        );
+      return hasActiveListingLock ? "waiting" : null;
     }
 
     function renderListings() {
@@ -1346,6 +1498,8 @@
         const sellerInitial = listing.seller.charAt(0).toUpperCase();
         const checkoutParams = getCheckoutParams(listing);
         const orderStage = getListingOrderStage(listing, savedOrders);
+        const listingUnavailable = isListingUnavailable(listing);
+        const sellerVerification = getSellerVerification(listing);
 
         const card = document.createElement("article");
         card.className = "listing-card";
@@ -1354,13 +1508,16 @@
           <div class="listing-main">
             <div class="listing-top-row">
               <h3 class="listing-title">${escapeHTML(listing.passTitle)}</h3>
-              <span class="qty-badge">${orderStage === "paid" || orderStage === "completed" ? "Sold" : orderStage === "waiting" || orderStage === "confirmed" ? "Reserved / Locked" : `${listing.qty} available`}</span>
+              <span class="qty-badge">${listingUnavailable || orderStage === "completed" ? "Sold" : orderStage === "waiting" || orderStage === "confirmed" || orderStage === "paid" ? "Reserved / Locked" : `${listing.qty} available`}</span>
             </div>
             <div class="seller-row">
               <span class="seller-avatar" aria-hidden="true">${escapeHTML(sellerInitial)}</span>
               <span class="seller-name">${escapeHTML(listing.seller)}</span>
-              <span>${escapeHTML(listing.rating)} &#9733;</span>
-              <span>&bull; ${listing.swapsCompleted} completed swaps</span>
+              <span>${sellerVerification.ratingAvg > 0
+                ? `${sellerVerification.ratingAvg.toFixed(1)} &#9733;${sellerVerification.ratingCount > 0 ? ` (${sellerVerification.ratingCount} ratings)` : ""}`
+                : "No ratings yet"}</span>
+              <span>&bull; ${sellerVerification.completedSales} completed swaps</span>
+              <span class="${sellerVerification.verified ? "verified-badge" : "unverified-badge"}">${sellerVerification.label}</span>
             </div>
             <div class="handover-row">
               <span class="handover-badge ${handoverBadgeClass}">${escapeHTML(listing.handoverMethod)}</span>
@@ -1374,9 +1531,9 @@
               <span class="price-note">per ticket</span>
               <span class="gate-comparison ${isDiscounted ? "gate-below" : "gate-equal"}">${gateText}</span>
             </div>
-            ${orderStage === "paid" || orderStage === "completed"
+            ${listingUnavailable || orderStage === "completed"
               ? `<button type="button" class="btn btn-secondary buy-pass-btn" disabled>Sold</button>`
-              : orderStage === "waiting" || orderStage === "confirmed"
+              : orderStage === "waiting" || orderStage === "confirmed" || orderStage === "paid"
               ? `<button type="button" class="btn btn-secondary buy-pass-btn" disabled>Reserved / Locked</button>`
               : `<button type="button" class="btn btn-success buy-pass-btn">Buy Ticket</button>`}
           </div>
@@ -1384,9 +1541,47 @@
 
         if (orderStage === null) {
           const buyBtn = card.querySelector(".buy-pass-btn");
-          buyBtn.addEventListener("click", () => {
+          buyBtn.addEventListener("click", async () => {
             if (!checkoutParams) {
               showToast("This ticket has an invalid price and cannot be requested.");
+              return;
+            }
+            try {
+              const latestListingSnapshot = await getDoc(doc(db, "listings", listing.listingId));
+              if (!latestListingSnapshot.exists()) {
+                showToast("This ticket is no longer available.");
+                return;
+              }
+              const latestListing = latestListingSnapshot.data();
+              const unavailable =
+                latestListing.sold === true ||
+                latestListing.status === "sold" ||
+                Number(latestListing.qty) <= 0 ||
+                (typeof latestListing.reservationToken === "string" &&
+                  latestListing.reservationToken.length > 0 &&
+                  (
+                    latestListing.reservedUntil === null ||
+                    latestListing.reservedUntil === undefined ||
+                    !Number.isFinite(Number(latestListing.reservedUntil)) ||
+                    Number(latestListing.reservedUntil) > Date.now()
+                  )) ||
+                (typeof latestListing.activeOrderId === "string" &&
+                  latestListing.activeOrderId.length > 0 &&
+                  (
+                    latestListing.status === "reserved" &&
+                    (
+                      !Number.isFinite(Number(latestListing.reservedUntil)) ||
+                      Number(latestListing.reservedUntil) > Date.now()
+                    )
+                  ));
+              if (unavailable) {
+                showToast("This ticket was just reserved or sold. Please choose another listing.");
+                await refreshEventData();
+                return;
+              }
+            } catch (error) {
+              console.error("Unable to verify ticket availability.", error);
+              showToast("Ticket availability could not be verified. Please try again.");
               return;
             }
             window.location.href = `checkout.html?${checkoutParams.toString()}`;
@@ -1394,6 +1589,7 @@
         }
 
         listingsContainer.appendChild(card);
+
       });
     }
 
@@ -1427,6 +1623,8 @@
 
       savedUserListings = listings;
       savedOrders = orders;
+      await syncSoldListings(savedUserListings, savedOrders);
+      savedSellerProfiles = await readSellerProfiles(savedUserListings);
       renderActiveBuyerOrder(savedOrders);
       activeEvent = getSelectedEvent(savedUserListings);
       activeEventListings = activeEvent.listings.concat(
@@ -1436,22 +1634,40 @@
       renderListings();
     }
 
-    onSnapshot(
-      collection(db, "listings"),
-      () => { void refreshEventData(); },
-      (error) => {
-        console.error("Unable to monitor seller listings in Firestore.", error);
-        showToast("Live ticket listings could not be refreshed. Showing the last verified state.");
+    let listingsListenerUnsubscribe = null;
+    function subscribeToListings() {
+      if (listingsListenerUnsubscribe) return;
+      listingsListenerUnsubscribe = onSnapshot(
+        collection(db, "listings"),
+        () => { void refreshEventData(); },
+        (error) => {
+          console.error("Unable to monitor seller listings in Firestore.", error);
+          showToast("Live ticket listings could not be refreshed. Showing the last verified state.");
+        }
+      );
+    }
+    subscribeToListings();
+    let ordersListenerUnsubscribe = null;
+    listenToAuthState((user) => {
+      if (ordersListenerUnsubscribe) {
+        ordersListenerUnsubscribe();
+        ordersListenerUnsubscribe = null;
       }
-    );
-    onSnapshot(
-      collection(db, "orders"),
-      () => { void refreshEventData(); },
-      (error) => {
-        console.error("Unable to monitor order states in Firestore.", error);
-        showToast("Live ticket order status could not be refreshed. Showing the last verified state.");
+      if (!user) {
+        renderActiveBuyerOrder({});
+        void refreshEventData();
+        return;
       }
-    );
+      ordersListenerUnsubscribe = onSnapshot(
+        collection(db, "orders"),
+        () => { void refreshEventData(); },
+        (error) => {
+          console.error("Unable to monitor order states in Firestore.", error);
+          showToast("Live ticket order status could not be refreshed. Showing the last verified state.");
+        }
+      );
+      void refreshEventData();
+    });
     renderEventSummary();
     renderListings();
     void refreshEventData();
