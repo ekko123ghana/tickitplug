@@ -3,7 +3,6 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  reload,
   sendEmailVerification,
   signInWithEmailAndPassword,
   signOut
@@ -55,6 +54,7 @@ export {
 export async function signUpWithEmail(email, password, displayName) {
   const credential = await createUserWithEmailAndPassword(auth, email, password);
   await syncUserProfile(credential.user, displayName);
+  await sendEmailVerification(credential.user);
   return credential.user;
 }
 
@@ -78,7 +78,8 @@ export async function refreshUserProfile(user = auth.currentUser) {
   if (!user) {
     throw new Error("Sign in before refreshing your verification status.");
   }
-  await reload(user);
+  await user.reload();
+  await user.getIdToken(true);
   await syncUserProfile(user);
   return user;
 }
@@ -167,7 +168,6 @@ export function mountAccountControls(containerId) {
     <div class="account-controls">
       <span class="account-status">Browsing as guest</span>
       <button type="button" class="account-button account-signin">Sign In</button>
-      <button type="button" class="account-button account-verify-email" hidden>Verify Email</button>
       <button type="button" class="account-button account-signout" hidden>Sign Out</button>
     </div>
     <p class="account-feedback" role="status" aria-live="polite"></p>
@@ -198,7 +198,6 @@ export function mountAccountControls(containerId) {
   const status = container.querySelector(".account-status");
   const signInButton = container.querySelector(".account-signin");
   const signOutButton = container.querySelector(".account-signout");
-  const verifyEmailButton = container.querySelector(".account-verify-email");
   const feedback = container.querySelector(".account-feedback");
   const closeButton = container.querySelector(".account-modal-close");
   const tabs = container.querySelectorAll(".account-tab");
@@ -211,6 +210,8 @@ export function mountAccountControls(containerId) {
   const modalDescription = container.querySelector("#accountModalDescription");
   let mode = "signin";
   let authenticatedCallback = null;
+  let verificationRefreshPromise = null;
+  let verificationRefreshUid = "";
 
   function showFeedback(message, isError = false) {
     feedback.textContent = message;
@@ -224,9 +225,45 @@ export function mountAccountControls(containerId) {
       : "Browsing as guest";
     signInButton.hidden = signedIn;
     signOutButton.hidden = !signedIn;
-    verifyEmailButton.hidden = !signedIn || !user.email;
-    verifyEmailButton.textContent = user?.emailVerified ? "Refresh Email Status" : "Verify Email";
-    verifyEmailButton.disabled = false;
+  }
+
+  async function refreshAccountStatus(user, announceVerification = false) {
+    if (!user) return null;
+    if (verificationRefreshPromise && verificationRefreshUid === user.uid) {
+      return verificationRefreshPromise;
+    }
+
+    const refreshPromise = (async () => {
+      try {
+        const wasVerified = Boolean(user.emailVerified);
+        const refreshedUser = await refreshUserProfile(user);
+        if (getCurrentUser()?.uid !== refreshedUser.uid) return refreshedUser;
+        renderAuthUser(refreshedUser);
+        if (announceVerification && !wasVerified && refreshedUser.emailVerified) {
+          showFeedback("Your email address is verified.");
+        }
+        return refreshedUser;
+      } catch (error) {
+        console.error("Unable to refresh account verification status.", error);
+        showFeedback("Account verification status could not be refreshed. Please try again.", true);
+        return null;
+      } finally {
+        if (verificationRefreshUid === user.uid) {
+          verificationRefreshPromise = null;
+          verificationRefreshUid = "";
+        }
+      }
+    })();
+
+    verificationRefreshPromise = refreshPromise;
+    verificationRefreshUid = user.uid;
+    return verificationRefreshPromise;
+  }
+
+  async function refreshUnverifiedAccount() {
+    const user = getCurrentUser();
+    if (!user || user.emailVerified) return;
+    await refreshAccountStatus(user, true);
   }
 
   function selectMode(nextMode) {
@@ -274,17 +311,22 @@ export function mountAccountControls(containerId) {
     submitButton.disabled = true;
     errorEl.textContent = "";
     try {
+      let verificationEmailSent = false;
       if (mode === "signup") {
         await signUpWithEmail(
           form.elements.email.value.trim(),
           form.elements.password.value,
           form.elements.displayName.value.trim()
         );
+        verificationEmailSent = true;
       } else {
         await signInWithEmail(form.elements.email.value.trim(), form.elements.password.value);
       }
       form.reset();
       closeModal();
+      if (verificationEmailSent) {
+        showFeedback("Verification email sent. Open its link before publishing or buying tickets.");
+      }
       runAuthenticatedCallback();
     } catch (error) {
       errorEl.textContent = error?.message || "Authentication failed. Please try again.";
@@ -292,24 +334,7 @@ export function mountAccountControls(containerId) {
       submitButton.disabled = false;
     }
   });
-
-  verifyEmailButton.addEventListener("click", async () => {
-    showFeedback("");
-    try {
-      let user = await refreshUserProfile();
-      renderAuthUser(user);
-      if (user.emailVerified) {
-        showFeedback("Your email address is verified.");
-        return;
-      }
-      await sendVerificationEmail();
-      showFeedback("Verification email sent. Follow its link, then refresh your verification status here.");
-    } catch (error) {
-      console.error("Unable to refresh or send email verification.", error);
-      showFeedback(error?.message || "Email verification could not be completed.", true);
-    }
-  });
-
+  
   signOutButton.addEventListener("click", async () => {
     try {
       await signOutUser();
@@ -318,17 +343,50 @@ export function mountAccountControls(containerId) {
     }
   });
 
-  const unsubscribe = listenToAuthState(async (user) => {
+  const unsubscribeAuth = listenToAuthState(async (user) => {
     renderAuthUser(user);
-    if (!user) return;
-    try {
-      const refreshedUser = await refreshUserProfile(user);
-      if (getCurrentUser()?.uid === refreshedUser.uid) renderAuthUser(refreshedUser);
-    } catch (error) {
-      console.error("Unable to refresh account verification status.", error);
-      showFeedback("Account verification status could not be refreshed.", true);
+    if (!user) {
+      showFeedback("");
+      return;
+    }
+    const refreshedUser = await refreshAccountStatus(user, true);
+    if (refreshedUser && getCurrentUser()?.uid === refreshedUser.uid) {
+      renderAuthUser(refreshedUser);
     }
   });
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === "visible") void refreshUnverifiedAccount();
+  };
+  const handleWindowFocus = () => {
+    void refreshUnverifiedAccount();
+  };
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("focus", handleWindowFocus);
+
+  async function requireVerifiedEmail(user = getCurrentUser()) {
+    if (!user) {
+      showFeedback("Sign in before continuing.", true);
+      return false;
+    }
+    const refreshedUser = await refreshAccountStatus(user);
+    if (!refreshedUser) return false;
+    if (getCurrentUser()?.uid !== refreshedUser.uid) {
+      showFeedback("Your sign-in changed. Please sign in again before continuing.", true);
+      return false;
+    }
+    if (!refreshedUser.emailVerified) {
+      showFeedback("Verify your email using the link sent to your inbox before continuing.", true);
+      return false;
+    }
+    showFeedback("");
+    return true;
+  }
+
+  function unsubscribe() {
+    unsubscribeAuth();
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    window.removeEventListener("focus", handleWindowFocus);
+  }
 
   return {
     open: openModal,
@@ -336,6 +394,7 @@ export function mountAccountControls(containerId) {
       authenticatedCallback = typeof callback === "function" ? callback : null;
     },
     getUser: getCurrentUser,
+    requireVerifiedEmail,
     unsubscribe
   };
 }
@@ -406,4 +465,58 @@ export function removeBuyerOrder(orderId) {
   } catch (error) {
     console.error("Unable to remove the completed buyer order.", error);
   }
+}
+
+export function isOrderActive(order, now = Date.now()) {
+  if (!order || typeof order !== "object") return false;
+  if (order.stage === "confirmed" || order.stage === "paid") return true;
+  if (order.stage === "waiting") {
+    if (typeof order.expiresAt === "number" && Number.isFinite(order.expiresAt)) {
+      return order.expiresAt > now;
+    }
+    return Number.isInteger(order.remainingSeconds) && order.remainingSeconds > 0;
+  }
+  return false;
+}
+
+export function resolveOrderAccess(
+  order,
+  reservationToken,
+  user = auth.currentUser,
+  now = Date.now()
+) {
+  if (!order || typeof order !== "object") {
+    return { allowed: false, reason: user ? "unavailable" : "unauthenticated" };
+  }
+
+  if (order.buyerUid && user && order.buyerUid !== user.uid) {
+    return { allowed: false, reason: "wrong_account" };
+  }
+
+  const hasValidToken = Boolean(
+    typeof reservationToken === "string" &&
+    reservationToken.length > 0 &&
+    order.reservationToken === reservationToken
+  );
+  if (hasValidToken) {
+    return { allowed: true, mode: "token", reservationToken };
+  }
+
+  if (!user) {
+    return { allowed: false, reason: "unauthenticated" };
+  }
+
+  if (order.buyerUid === user.uid && isOrderActive(order, now)) {
+    return {
+      allowed: true,
+      mode: "account",
+      reservationToken: typeof order.reservationToken === "string" ? order.reservationToken : ""
+    };
+  }
+
+  if (order.buyerUid !== user.uid) {
+    return { allowed: false, reason: "wrong_account" };
+  }
+
+  return { allowed: false, reason: "inactive" };
 }
