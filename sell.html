@@ -1285,7 +1285,7 @@
         const isSold =
           listing.sold === true ||
           listing.status === "sold" ||
-          Number(listing.qty) <= 0 ||
+          (Number(listing.qty) <= 0 && listing.status !== "reserved") ||
           matchingOrders.some((order) =>
             order.stage === "completed" || order.stage === "paid"
           );
@@ -1347,7 +1347,7 @@
       if (
         listing.sold === true ||
         listing.status === "sold" ||
-        Number(listing.qty) <= 0 ||
+        (Number(listing.qty) <= 0 && listing.status !== "reserved") ||
         matchingOrders.some((order) => order.stage === "completed")
       ) {
         return "completed";
@@ -1379,7 +1379,9 @@
 
     async function savePendingListing() {
       if (pendingListingSaved) return true;
-      if (!currentUser) {
+      const user = getCurrentUser();
+      currentUser = user;
+      if (!user) {
         showToast("Sign in before publishing your ticket listing.");
         accountControls?.open();
         return false;
@@ -1388,11 +1390,15 @@
         showToast("Your listing preview is unavailable. Please review your listing again.");
         return false;
       }
+      if (!(await accountControls?.requireVerifiedEmail(user))) {
+        showToast("Verify your email using the link sent to your inbox before publishing.");
+        return false;
+      }
 
       try {
         await addDoc(collection(db, "listings"), {
           ...pendingListing,
-          sellerUid: currentUser.uid,
+          sellerUid: user.uid,
           createdAt: new Date().toISOString()
         });
         pendingListingSaved = true;
