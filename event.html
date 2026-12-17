@@ -928,6 +928,7 @@
       listenToAuthState,
       mountAccountControls,
       onSnapshot,
+      runTransaction,
       updateDoc
     } from "./firebase.js";
 
@@ -1074,7 +1075,7 @@
     const resetFilterBtn = document.getElementById("resetFilterBtn");
     const toastEl = document.getElementById("toast");
     const activeOrderBanner = document.getElementById("activeOrderBanner");
-    mountAccountControls("accountControls");
+    const accountControls = mountAccountControls("accountControls");
 
     let toastTimeout;
     function showToast(message) {
@@ -1204,6 +1205,7 @@
           status: listing.status,
           reservationToken: listing.reservationToken,
           reservedUntil: listing.reservedUntil,
+          reservedQty: Number.isInteger(Number(listing.reservedQty)) ? Number(listing.reservedQty) : 0,
           activeOrderId: listing.activeOrderId
         }));
     }
@@ -1253,7 +1255,10 @@
         (listing) => getListingOrderStage(listing, savedOrders) === null
       );
       const totalListings = availableListings.length;
-      const totalPasses = availableListings.reduce((sum, item) => sum + item.qty, 0);
+      const totalPasses = availableListings.reduce(
+        (sum, item) => sum + getEffectiveListingQty(item, savedOrders),
+        0
+      );
       document.title = `${activeEvent.name} | TickitPlug Ghana`;
 
       eventSummaryEl.innerHTML = `
@@ -1295,7 +1300,8 @@
     }
 
     function getCheckoutParams(listing) {
-      const parsedQty = Number.parseInt(String(listing.qty), 10);
+      const effectiveQty = getEffectiveListingQty(listing, savedOrders);
+      const parsedQty = Number.parseInt(String(effectiveQty), 10);
       const qty = Number.isInteger(parsedQty) && parsedQty > 0 ? parsedQty : 1;
 
       const parsedPrice = Number(listing.priceGHS);
@@ -1363,10 +1369,15 @@
         const matchingOrders = Object.values(savedOrders).filter(
           (order) => order.listingId === listing.listingId
         );
+        const effectiveQty = getEffectiveListingQty(listing, savedOrders);
         const isSold =
-          listing.sold === true ||
-          listing.status === "sold" ||
-          matchingOrders.some((order) => order.stage === "completed");
+          effectiveQty <= 0 &&
+          listing.status !== "reserved" &&
+          (
+            listing.sold === true ||
+            listing.status === "sold" ||
+            matchingOrders.some((order) => order.stage === "completed")
+          );
         const needsSync =
           isSold &&
           (
@@ -1400,14 +1411,174 @@
       }));
     }
 
+    async function releaseExpiredListingReservation(listingId) {
+      if (!getCurrentUser() || !listingId) return null;
+      const now = Date.now();
+      const currentListingRef = doc(db, "listings", listingId);
+      return runTransaction(db, async (transaction) => {
+        const listingSnapshot = await transaction.get(currentListingRef);
+        if (!listingSnapshot.exists()) return null;
+        const listing = listingSnapshot.data();
+        if (listing.sold === true || listing.status === "sold") return listing;
+
+        const activeOrderRef = listing.activeOrderId
+          ? doc(db, "orders", listing.activeOrderId)
+          : null;
+        const activeOrderSnapshot = activeOrderRef
+          ? await transaction.get(activeOrderRef)
+          : null;
+        const activeOrder = activeOrderSnapshot && activeOrderSnapshot.exists()
+          ? activeOrderSnapshot.data()
+          : null;
+
+        const activeOrderExpiresAt =
+          activeOrder &&
+          typeof activeOrder.expiresAt === "number" &&
+          Number.isFinite(activeOrder.expiresAt)
+            ? activeOrder.expiresAt
+            : (typeof listing.reservedUntil === "number" && Number.isFinite(listing.reservedUntil)
+              ? listing.reservedUntil
+              : null);
+        const activeOrderExpired = Boolean(
+          activeOrder &&
+          activeOrder.stage === "waiting" &&
+          activeOrderExpiresAt !== null &&
+          activeOrderExpiresAt <= now
+        );
+        const activeOrderInactive = Boolean(
+          !activeOrder ||
+          activeOrder.stage === "expired" ||
+          activeOrder.stage === "initial" ||
+          activeOrderExpired
+        );
+        const lockExpired =
+          typeof listing.reservedUntil === "number" &&
+          Number.isFinite(listing.reservedUntil) &&
+          listing.reservedUntil <= now;
+        const hasStaleLockFields =
+          listing.status === "reserved" ||
+          (typeof listing.activeOrderId === "string" && listing.activeOrderId.length > 0) ||
+          (typeof listing.reservationToken === "string" && listing.reservationToken.length > 0) ||
+          (listing.reservedUntil !== null && listing.reservedUntil !== undefined);
+
+        if (!activeOrderInactive) return listing;
+        if (
+          !activeOrderExpired &&
+          !lockExpired &&
+          !(activeOrder && (activeOrder.stage === "expired" || activeOrder.stage === "initial"))
+        ) {
+          return listing;
+        }
+        if (!hasStaleLockFields && !activeOrderExpired) return listing;
+
+        const orderHasExpired =
+          activeOrderExpired ||
+          (activeOrder && (activeOrder.stage === "expired" || activeOrder.stage === "initial"));
+        const restoredFromOrder = orderHasExpired
+          ? (Number(activeOrder.reservedQty) || Number(activeOrder.qty) || Number(listing.reservedQty) || 0)
+          : (Number(listing.reservedQty) > 0 ? Number(listing.reservedQty) : 0);
+        const restoredQty = Number(listing.qty) + restoredFromOrder;
+        const isSoldOut = restoredQty <= 0;
+
+        if (activeOrderExpired && activeOrderRef) {
+          transaction.update(activeOrderRef, {
+            stage: "expired",
+            expiresAt: null,
+            remainingSeconds: null,
+            updatedAt: now
+          });
+        }
+        transaction.update(currentListingRef, {
+          qty: restoredQty,
+          status: isSoldOut ? "sold" : "available",
+          sold: isSoldOut,
+          activeOrderId: null,
+          reservedUntil: null,
+          reservationToken: null,
+          reservedQty: 0
+        });
+
+        return {
+          ...listing,
+          qty: restoredQty,
+          status: isSoldOut ? "sold" : "available",
+          sold: isSoldOut,
+          activeOrderId: null,
+          reservedUntil: null,
+          reservationToken: null,
+          reservedQty: 0
+        };
+      });
+    }
+
+    async function syncExpiredReservations(listings, savedOrders) {
+      if (!getCurrentUser() || savedOrders === null) return;
+      const now = Date.now();
+
+      await Promise.all(listings.map(async (listing) => {
+        if (listing.sold === true || listing.status === "sold") return;
+        const matchingOrders = Object.values(savedOrders).filter(
+          (order) => order.listingId === listing.listingId
+        );
+        const hasLiveOrder = matchingOrders.some((order) =>
+          ["confirmed", "paid", "completed"].includes(order.stage) ||
+          (
+            order.stage === "waiting" &&
+            typeof order.expiresAt === "number" &&
+            Number.isFinite(order.expiresAt) &&
+            order.expiresAt > now
+          )
+        );
+        if (hasLiveOrder) return;
+
+        const linkedOrder = listing.activeOrderId ? savedOrders[listing.activeOrderId] : null;
+        const linkedOrderExpired = Boolean(
+          linkedOrder &&
+          (
+            linkedOrder.stage === "expired" ||
+            linkedOrder.stage === "initial" ||
+            (
+              linkedOrder.stage === "waiting" &&
+              typeof linkedOrder.expiresAt === "number" &&
+              Number.isFinite(linkedOrder.expiresAt) &&
+              linkedOrder.expiresAt <= now
+            )
+          )
+        );
+        const lockExpired =
+          typeof listing.reservedUntil === "number" &&
+          Number.isFinite(listing.reservedUntil) &&
+          listing.reservedUntil <= now;
+        if (!linkedOrderExpired && !lockExpired) return;
+
+        const prevOrderId = listing.activeOrderId;
+        try {
+          const updated = await releaseExpiredListingReservation(listing.listingId);
+          if (!updated) return;
+          listing.qty = updated.qty;
+          listing.status = updated.status;
+          listing.sold = updated.sold === true;
+          listing.activeOrderId = updated.activeOrderId ?? null;
+          listing.reservedUntil = updated.reservedUntil ?? null;
+          listing.reservationToken = updated.reservationToken ?? null;
+          listing.reservedQty = updated.reservedQty ?? 0;
+          if (prevOrderId && savedOrders[prevOrderId] && savedOrders[prevOrderId].stage === "waiting") {
+            savedOrders[prevOrderId] = {
+              ...savedOrders[prevOrderId],
+              stage: "expired",
+              expiresAt: null
+            };
+          }
+        } catch (error) {
+          console.error("Unable to release expired listing reservation.", error);
+        }
+      }));
+    }
+
     function isListingUnavailable(listing) {
       return (
-        listing.sold === true ||
-        listing.status === "sold" ||
-        (
-          Number(listing.qty) <= 0 &&
-          listing.status !== "reserved"
-        )
+        Number(listing.qty) <= 0 &&
+        listing.status !== "reserved"
       );
     }
 
@@ -1419,7 +1590,11 @@
       const matchingOrders = Object.values(savedOrders).filter(
         (order) => order.listingId === listing.listingId
       );
-      if (matchingOrders.some((order) => order.stage === "completed")) {
+      if (
+        Number(listing.qty) <= 0 &&
+        listing.status !== "reserved" &&
+        matchingOrders.some((order) => order.stage === "completed")
+      ) {
         return "completed";
       }
 
@@ -1428,12 +1603,30 @@
         matchingOrders.find((order) => order.stage === "confirmed") ||
         matchingOrders.find((order) =>
           order.stage === "waiting" &&
-          Number.isFinite(Number(order.expiresAt)) &&
-          Number(order.expiresAt) > Date.now()
+          typeof order.expiresAt === "number" &&
+          Number.isFinite(order.expiresAt) &&
+          order.expiresAt > Date.now()
         );
       if (activeOrder) return activeOrder.stage;
 
+      const linkedOrder = listing.activeOrderId && savedOrders
+        ? savedOrders[listing.activeOrderId]
+        : null;
+      const linkedOrderInactive = Boolean(
+        linkedOrder &&
+        (
+          linkedOrder.stage === "expired" ||
+          linkedOrder.stage === "initial" ||
+          (
+            linkedOrder.stage === "waiting" &&
+            typeof linkedOrder.expiresAt === "number" &&
+            Number.isFinite(linkedOrder.expiresAt) &&
+            linkedOrder.expiresAt <= Date.now()
+          )
+        )
+      );
       const hasActiveListingLock =
+        !linkedOrderInactive &&
         (
           listing.status === "reserved" &&
           (
@@ -1443,11 +1636,27 @@
               listing.reservationToken.length > 0)
           ) &&
           (
-            !Number.isFinite(Number(listing.reservedUntil)) ||
-            Number(listing.reservedUntil) > Date.now()
+            typeof listing.reservedUntil !== "number" ||
+            !Number.isFinite(listing.reservedUntil) ||
+            listing.reservedUntil > Date.now()
           )
         );
       return hasActiveListingLock ? "waiting" : null;
+    }
+
+    function getEffectiveListingQty(listing, orders = savedOrders) {
+      const baseQty = Number(listing.qty) || 0;
+      if (baseQty > 0 && listing.status === "available") return baseQty;
+      if (listing.sold === true || listing.status === "sold") return 0;
+      if (listing.status !== "reserved") return baseQty;
+      if (getListingOrderStage(listing, orders) !== null) return baseQty;
+      const linkedOrder = listing.activeOrderId && orders
+        ? orders[listing.activeOrderId]
+        : null;
+      const staleReservedQty = linkedOrder && linkedOrder.stage === "waiting"
+        ? (Number(linkedOrder.reservedQty) || Number(linkedOrder.qty) || Number(listing.reservedQty) || 0)
+        : (Number(listing.reservedQty) > 0 ? Number(listing.reservedQty) : 0);
+      return baseQty + staleReservedQty;
     }
 
     function renderListings() {
@@ -1501,6 +1710,8 @@
         const listingUnavailable = isListingUnavailable(listing);
         const sellerVerification = getSellerVerification(listing);
 
+        const availableQty = getEffectiveListingQty(listing, savedOrders);
+
         const card = document.createElement("article");
         card.className = "listing-card";
 
@@ -1508,7 +1719,7 @@
           <div class="listing-main">
             <div class="listing-top-row">
               <h3 class="listing-title">${escapeHTML(listing.passTitle)}</h3>
-              <span class="qty-badge">${listingUnavailable || orderStage === "completed" ? "Sold" : orderStage === "waiting" || orderStage === "confirmed" || orderStage === "paid" ? "Reserved / Locked" : `${listing.qty} available`}</span>
+              <span class="qty-badge">${listingUnavailable || orderStage === "completed" ? "Sold" : orderStage === "waiting" || orderStage === "confirmed" || orderStage === "paid" ? "Reserved / Locked" : `${availableQty} available`}</span>
             </div>
             <div class="seller-row">
               <span class="seller-avatar" aria-hidden="true">${escapeHTML(sellerInitial)}</span>
@@ -1546,38 +1757,94 @@
               showToast("This ticket has an invalid price and cannot be requested.");
               return;
             }
+            const signedInUser = getCurrentUser();
+            if (
+              signedInUser &&
+              !(await accountControls?.requireVerifiedEmail(signedInUser))
+            ) {
+              showToast("Verify your email using the link sent to your inbox before buying a ticket.");
+              return;
+            }
             try {
+              if (getCurrentUser()) {
+                try {
+                  await releaseExpiredListingReservation(listing.listingId);
+                } catch (releaseError) {
+                  console.error("Unable to release stale reservation before checkout.", releaseError);
+                }
+              }
               const latestListingSnapshot = await getDoc(doc(db, "listings", listing.listingId));
               if (!latestListingSnapshot.exists()) {
                 showToast("This ticket is no longer available.");
                 return;
               }
               const latestListing = latestListingSnapshot.data();
+              const now = Date.now();
+              const linkedOrder = latestListing.activeOrderId && savedOrders
+                ? savedOrders[latestListing.activeOrderId]
+                : null;
+              const linkedOrderExpired = Boolean(
+                linkedOrder &&
+                (
+                  linkedOrder.stage === "expired" ||
+                  linkedOrder.stage === "initial" ||
+                  (
+                    linkedOrder.stage === "waiting" &&
+                    typeof linkedOrder.expiresAt === "number" &&
+                    Number.isFinite(linkedOrder.expiresAt) &&
+                    linkedOrder.expiresAt <= now
+                  )
+                )
+              );
+              const lockExpiry = typeof latestListing.reservedUntil === "number"
+                ? latestListing.reservedUntil
+                : Number.NaN;
+              const hasUnexpiredTokenLock =
+                !linkedOrderExpired &&
+                typeof latestListing.reservationToken === "string" &&
+                latestListing.reservationToken.length > 0 &&
+                (
+                  latestListing.reservedUntil === null ||
+                  latestListing.reservedUntil === undefined ||
+                  !Number.isFinite(lockExpiry) ||
+                  lockExpiry > now
+                );
+              const hasUnexpiredOrderLock =
+                !linkedOrderExpired &&
+                typeof latestListing.activeOrderId === "string" &&
+                latestListing.activeOrderId.length > 0 &&
+                latestListing.status === "reserved" &&
+                (
+                  !Number.isFinite(lockExpiry) ||
+                  lockExpiry > now
+                );
+              const staleLockExpired =
+                latestListing.status === "reserved" &&
+                (
+                  linkedOrderExpired ||
+                  (Number.isFinite(lockExpiry) && lockExpiry <= now)
+                );
+              const expiredReservedQty =
+                Number(linkedOrder?.reservedQty) ||
+                Number(linkedOrder?.qty) ||
+                Number(latestListing.reservedQty) ||
+                0;
+              const effectiveQty = Number(latestListing.qty) + (
+                staleLockExpired
+                  ? expiredReservedQty
+                  : 0
+              );
               const unavailable =
-                latestListing.sold === true ||
-                latestListing.status === "sold" ||
-                Number(latestListing.qty) <= 0 ||
-                (typeof latestListing.reservationToken === "string" &&
-                  latestListing.reservationToken.length > 0 &&
-                  (
-                    latestListing.reservedUntil === null ||
-                    latestListing.reservedUntil === undefined ||
-                    !Number.isFinite(Number(latestListing.reservedUntil)) ||
-                    Number(latestListing.reservedUntil) > Date.now()
-                  )) ||
-                (typeof latestListing.activeOrderId === "string" &&
-                  latestListing.activeOrderId.length > 0 &&
-                  (
-                    latestListing.status === "reserved" &&
-                    (
-                      !Number.isFinite(Number(latestListing.reservedUntil)) ||
-                      Number(latestListing.reservedUntil) > Date.now()
-                    )
-                  ));
+                effectiveQty <= 0 ||
+                hasUnexpiredTokenLock ||
+                hasUnexpiredOrderLock;
               if (unavailable) {
                 showToast("This ticket was just reserved or sold. Please choose another listing.");
                 await refreshEventData();
                 return;
+              }
+              if (effectiveQty > 0) {
+                checkoutParams.set("qty", String(effectiveQty));
               }
             } catch (error) {
               console.error("Unable to verify ticket availability.", error);
@@ -1624,6 +1891,7 @@
       savedUserListings = listings;
       savedOrders = orders;
       await syncSoldListings(savedUserListings, savedOrders);
+      await syncExpiredReservations(savedUserListings, savedOrders);
       savedSellerProfiles = await readSellerProfiles(savedUserListings);
       renderActiveBuyerOrder(savedOrders);
       activeEvent = getSelectedEvent(savedUserListings);
