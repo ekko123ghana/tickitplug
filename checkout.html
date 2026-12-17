@@ -877,6 +877,7 @@
   <script type="module">
     import {
       addDoc,
+      auth,
       collection,
       createOrderDocumentId,
       db,
@@ -889,6 +890,7 @@
       mountAccountControls,
       onSnapshot,
       removeBuyerOrder,
+      resolveOrderAccess,
       query,
       runTransaction,
       saveBuyerOrder,
@@ -934,7 +936,8 @@
       location: params.get("location") || savedBuyerOrder?.location || "A&C Mall, East Legon, Accra",
       listingId: params.get("listingId") || savedBuyerOrder?.listingId || ""
     };
-    let orderDocumentId = params.get("orderId") || "";
+    const initialOrderIdParam = params.get("orderId") || "";
+    let orderDocumentId = initialOrderIdParam;
     let orderRef = null;
     let listingRef = order.listingId ? doc(db, "listings", order.listingId) : null;
     let messagesRef = null;
@@ -1034,6 +1037,44 @@
       firebaseError.classList.add("hidden-block");
     }
 
+    function getUnavailableOrderMessage(reason) {
+      if (reason === "unauthenticated") {
+        return "Sign in with the buyer account for this order, or reopen it on the original browser.";
+      }
+      if (reason === "wrong_account") {
+        return "This order belongs to another account or browser. Sign in with the buyer account that placed it, or reopen it on the original browser.";
+      }
+      if (reason === "inactive") {
+        return "This order is no longer active. Reopen it on the original browser, or sign in with the buyer account for an active order.";
+      }
+      return "This order is not associated with this browser. Sign in with the buyer account or reopen it on the original browser.";
+    }
+
+    function syncOrderUrlParams() {
+      if (orderDocumentId) {
+        params.set("orderId", orderDocumentId);
+      } else {
+        params.delete("orderId");
+      }
+      if (reservationToken) {
+        params.set("reservationToken", reservationToken);
+      } else {
+        params.delete("reservationToken");
+      }
+      const nextUrl = new URL(window.location.href);
+      if (orderDocumentId) {
+        nextUrl.searchParams.set("orderId", orderDocumentId);
+      } else {
+        nextUrl.searchParams.delete("orderId");
+      }
+      if (reservationToken) {
+        nextUrl.searchParams.set("reservationToken", reservationToken);
+      } else {
+        nextUrl.searchParams.delete("reservationToken");
+      }
+      window.history.replaceState(null, "", nextUrl.toString());
+    }
+
     async function processSavedOrderSnapshot(orderSnapshot) {
       if (!orderSnapshot.exists()) return null;
       const savedState = orderSnapshot.data();
@@ -1049,6 +1090,16 @@
 
       if (order.listingId && savedState.listingId && savedState.listingId !== order.listingId) {
         throw new TypeError("The saved order does not match this listing.");
+      }
+
+      const access = resolveOrderAccess(savedState, reservationToken, auth.currentUser);
+      if (!access.allowed) {
+        return { unavailable: true, reason: access.reason };
+      }
+
+      if (access.mode === "account" && access.reservationToken) {
+        reservationToken = access.reservationToken;
+        syncOrderUrlParams();
       }
 
       if (!order.listingId && savedState.listingId) {
@@ -1068,21 +1119,6 @@
         order.listingId = savedState.listingId;
         listingRef = doc(db, "listings", order.listingId);
         renderOrderSummary();
-      }
-
-      if (
-        savedState.buyerUid &&
-        currentUser &&
-        savedState.buyerUid !== currentUser.uid
-      ) {
-        return { unavailable: true };
-      }
-
-      if (
-        ["waiting", "confirmed", "paid", "completed"].includes(savedState.stage) &&
-        (!reservationToken || savedState.reservationToken !== reservationToken)
-      ) {
-        return { unavailable: true };
       }
 
       let stage = savedState.stage;
@@ -1190,7 +1226,8 @@
         if (!processedState) return;
         lastAppliedOrderFingerprint = fingerprint;
         restoreOrderState(processedState);
-        clearFirebaseError();
+        requestBuyBtn.disabled = Boolean(processedState.unavailable);
+        if (!processedState.unavailable) clearFirebaseError();
       } catch (error) {
         console.error("Could not refresh the order state from the live snapshot.", error);
         showFirebaseError("Order progress could not be refreshed. Check your connection and database permissions.");
@@ -1410,7 +1447,7 @@
     function restoreOrderState(savedState) {
       if (savedState && savedState.unavailable) {
         requestBuyBtn.disabled = true;
-        showFirebaseError("This order is not associated with this browser. Open it from your active order link.");
+        showFirebaseError(getUnavailableOrderMessage(savedState.reason));
         return;
       }
       if (!savedState) {
@@ -1465,10 +1502,7 @@
       }
 
       reservationToken = window.crypto.randomUUID();
-      params.set("reservationToken", reservationToken);
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set("reservationToken", reservationToken);
-      window.history.replaceState(null, "", nextUrl.toString());
+      syncOrderUrlParams();
       return reservationToken;
     }
 
@@ -1487,12 +1521,7 @@
       selectedSellerRating = 0;
       orderDocumentId = createOrderDocumentId();
       reservationToken = window.crypto.randomUUID();
-      params.set("orderId", orderDocumentId);
-      params.set("reservationToken", reservationToken);
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set("orderId", orderDocumentId);
-      nextUrl.searchParams.set("reservationToken", reservationToken);
-      window.history.replaceState(null, "", nextUrl.toString());
+      syncOrderUrlParams();
       updateOrderReferences();
     }
 
@@ -1521,6 +1550,12 @@
     async function claimExistingOrder(stage) {
       if (!listingRef) {
         throw reservationError("This ticket does not have a Firestore listing.");
+      }
+      if (
+        stage !== "completed" &&
+        !(await accountControls?.requireVerifiedEmail(currentUser))
+      ) {
+        throw reservationError("Verify your email using the link sent to your inbox before continuing.");
       }
       const token = createReservationToken();
       const now = Date.now();
@@ -1577,7 +1612,7 @@
           activeOrderId: orderDocumentId,
           reservedUntil: expiresAt,
           reservedQty: order.qty,
-          ...(stage === "completed" ? { sold: true } : {})
+          ...(stage === "completed" && Number(listing.qty) <= 0 ? { sold: true } : {})
         });
       });
     }
@@ -1616,10 +1651,11 @@
         const savedState = orderDoc.data();
         if (!savedState || typeof savedState !== "object") return false;
         if (savedState.stage === "waiting") {
-          return Number.isFinite(Number(savedState.expiresAt)) &&
-            Number(savedState.expiresAt) > now;
+          return typeof savedState.expiresAt === "number" &&
+            Number.isFinite(savedState.expiresAt) &&
+            savedState.expiresAt > now;
         }
-        return ["confirmed", "paid", "completed"].includes(savedState.stage);
+        return ["confirmed", "paid"].includes(savedState.stage);
       });
       if (activeExistingOrders.length > 0) {
         throw reservationError("This ticket is currently reserved or sold by another buyer.");
@@ -1632,17 +1668,82 @@
           throw reservationError("This listing is no longer available.");
         }
 
-        const listing = listingSnapshot.data();
+        const listing = { ...listingSnapshot.data() };
         const staleOrderRef = listing.activeOrderId
           ? doc(db, "orders", listing.activeOrderId)
           : null;
         const staleOrderSnapshot = staleOrderRef
-          ? await transaction.get(staleOrderRef)
+          ? (staleOrderRef.id === orderDocumentId
+            ? orderSnapshot
+            : await transaction.get(staleOrderRef))
           : null;
         const staleOrder =
           staleOrderSnapshot && staleOrderSnapshot.exists()
             ? staleOrderSnapshot.data()
             : null;
+        const existingOrder = orderSnapshot.exists() ? orderSnapshot.data() : null;
+
+        if (
+          existingOrder &&
+          existingOrder.stage === "waiting" &&
+          existingOrder.reservationToken === token &&
+          typeof existingOrder.expiresAt === "number" &&
+          Number.isFinite(existingOrder.expiresAt) &&
+          existingOrder.expiresAt > now
+        ) {
+          return Math.ceil((existingOrder.expiresAt - now) / 1000);
+        }
+
+        const staleOrderExpiresAt =
+          staleOrder &&
+          typeof staleOrder.expiresAt === "number" &&
+          Number.isFinite(staleOrder.expiresAt)
+            ? staleOrder.expiresAt
+            : (typeof listing.reservedUntil === "number" && Number.isFinite(listing.reservedUntil)
+              ? listing.reservedUntil
+              : null);
+        const staleOrderExpired = Boolean(
+          staleOrder &&
+          staleOrder.stage === "waiting" &&
+          staleOrderExpiresAt !== null &&
+          staleOrderExpiresAt <= now
+        );
+        const staleOrderInactive = Boolean(
+          staleOrder &&
+          (staleOrder.stage === "expired" || staleOrder.stage === "initial")
+        );
+        const lockExpired =
+          typeof listing.reservedUntil === "number" &&
+          Number.isFinite(listing.reservedUntil) &&
+          listing.reservedUntil <= now;
+
+        if (
+          listing.sold !== true &&
+          listing.status !== "sold" &&
+          (staleOrderExpired || staleOrderInactive || (!staleOrder && lockExpired))
+        ) {
+          const staleReservedQty = staleOrderExpired
+            ? (Number(staleOrder.reservedQty) || Number(staleOrder.qty) || Number(listing.reservedQty) || order.qty)
+            : (Number(listing.reservedQty) > 0 ? Number(listing.reservedQty) : 0);
+          const restoredQty = Number(listing.qty) + staleReservedQty;
+
+          if (staleOrderExpired && staleOrderRef && staleOrderRef.id !== orderDocumentId) {
+            transaction.update(staleOrderRef, {
+              stage: "expired",
+              expiresAt: null,
+              remainingSeconds: null,
+              updatedAt: now
+            });
+          }
+          listing.qty = restoredQty;
+          listing.status = "available";
+          listing.sold = false;
+          listing.activeOrderId = null;
+          listing.reservedUntil = null;
+          listing.reservationToken = null;
+          listing.reservedQty = 0;
+        }
+
         if (!validateListingForOrder(listing)) {
           throw reservationError("The ticket details have changed. Return to the event and choose an available listing.");
         }
@@ -1654,7 +1755,6 @@
           throw reservationError("This ticket has already been sold.");
         }
 
-        const existingOrder = orderSnapshot.exists() ? orderSnapshot.data() : null;
         if (
           existingOrder &&
           ["confirmed", "paid", "completed"].includes(existingOrder.stage)
@@ -1679,49 +1779,20 @@
           throw reservationError("Another buyer is already reserving this ticket. Try again if their request expires.");
         }
 
-        if (
-          staleOrder &&
-          staleOrder.stage === "waiting" &&
-          Number.isFinite(Number(staleOrder.expiresAt)) &&
-          Number(staleOrder.expiresAt) <= now
-        ) {
-          transaction.update(staleOrderRef, {
-            stage: "expired",
-            expiresAt: null,
-            updatedAt: now
-          });
-        }
-
-        if (
-          existingOrder &&
-          existingOrder.stage === "waiting" &&
-          existingOrder.reservationToken === token &&
-          Number.isFinite(existingOrder.expiresAt) &&
-          existingOrder.expiresAt > now
-        ) {
-          return Math.ceil((existingOrder.expiresAt - now) / 1000);
-        }
-
-        const staleReservedQty = staleOrder &&
-          staleOrder.stage === "waiting" &&
-          Number.isFinite(Number(staleOrder.expiresAt)) &&
-          Number(staleOrder.expiresAt) <= now
-          ? (Number(staleOrder.reservedQty) || Number(staleOrder.qty) || order.qty)
-          : 0;
-        const availableQty = Number(listing.qty) + staleReservedQty;
+        const availableQty = Number(listing.qty);
         const remainingQty = availableQty - order.qty;
         if (remainingQty < 0) {
           throw reservationError("There are not enough tickets available for this reservation.");
         }
 
-        if (existingOrder && existingOrder.stage === "confirmed") {
-          throw reservationError("The seller has already confirmed this request.");
-        }
         if (
           existingOrder &&
           existingOrder.stage === "waiting" &&
           existingOrder.reservationToken &&
-          existingOrder.reservationToken !== token
+          existingOrder.reservationToken !== token &&
+          typeof existingOrder.expiresAt === "number" &&
+          Number.isFinite(existingOrder.expiresAt) &&
+          existingOrder.expiresAt > now
         ) {
           throw reservationError("This ticket is currently reserved by another buyer.");
         }
@@ -1764,6 +1835,12 @@
       if (!listingRef) {
         throw reservationError("This ticket does not have a Firestore listing.");
       }
+      if (
+        nextStage === "paid" &&
+        !(await accountControls?.requireVerifiedEmail(currentUser))
+      ) {
+        throw reservationError("Verify your email using the link sent to your inbox before buying a ticket.");
+      }
       const now = Date.now();
 
       await runTransaction(db, async (transaction) => {
@@ -1780,6 +1857,41 @@
           : null;
         if (savedState.reservationToken !== reservationToken) {
           throw reservationError("This request is no longer active in this browser.");
+        }
+
+        const listingWasMarkedSoldWhileReserved =
+          savedState.activeOrderId === orderDocumentId &&
+          listing.status === "sold" &&
+          listing.sold === true &&
+          Number(listing.qty) === 0 &&
+          Number(listing.reservedQty) > 0 &&
+          !listing.activeOrderId &&
+          !listing.reservationToken;
+
+        if (nextStage === "expired" && savedState.stage === "expired") {
+          const listingStillLockedByOrder =
+            listing.activeOrderId === orderDocumentId ||
+            listing.reservationToken === reservationToken ||
+            listingWasMarkedSoldWhileReserved;
+          if (listingStillLockedByOrder) {
+            const unreturnedQty =
+              Number(savedState.reservedQty) ||
+              Number(savedState.qty) ||
+              Number(listing.reservedQty) ||
+              0;
+            const restoredQty = Number(listing.qty) + unreturnedQty;
+            const isSoldOut = restoredQty <= 0;
+            transaction.update(listingRef, {
+              reservationToken: null,
+              activeOrderId: null,
+              reservedUntil: null,
+              reservedQty: 0,
+              qty: restoredQty,
+              status: isSoldOut ? "sold" : "available",
+              sold: isSoldOut
+            });
+          }
+          return true;
         }
 
         const allowedTransitions = {
@@ -1814,18 +1926,23 @@
 
         if (
           (nextStage === "initial" || nextStage === "expired") &&
-          listing.reservationToken === reservationToken
+          (
+            listing.reservationToken === reservationToken ||
+            listing.activeOrderId === orderDocumentId ||
+            listingWasMarkedSoldWhileReserved
+          )
         ) {
           const restoredQty = Number(listing.qty) +
-            (Number(savedState.reservedQty) || Number(savedState.qty) || 0);
+            (Number(savedState.reservedQty) || Number(savedState.qty) || Number(listing.reservedQty) || 0);
+          const isSoldOut = restoredQty <= 0;
           transaction.update(listingRef, {
             reservationToken: null,
             activeOrderId: null,
             reservedUntil: null,
             reservedQty: 0,
             qty: restoredQty,
-            status: "active",
-            sold: false
+            status: isSoldOut ? "sold" : "available",
+            sold: isSoldOut
           });
         } else if (nextStage === "confirmed" || nextStage === "paid") {
           const remainingQty = Number(listing.qty);
@@ -1836,14 +1953,16 @@
             sold: false
           });
         } else if (nextStage === "completed") {
+          const remainingQty = Math.max(0, Number(listing.qty) || 0);
+          const isSoldOut = remainingQty <= 0;
           transaction.update(listingRef, {
-            sold: true,
+            sold: isSoldOut,
             reservedUntil: null,
             activeOrderId: null,
             reservationToken: null,
             reservedQty: 0,
-            qty: 0,
-            status: "sold",
+            qty: remainingQty,
+            status: isSoldOut ? "sold" : "active",
             swapsCompleted: (Number(listing.swapsCompleted) || 0) + 1
           });
           if (buyerProfileRef) {
@@ -2038,6 +2157,7 @@
 
     async function beginRequest() {
       if (requestInProgress) return;
+      currentUser = getCurrentUser();
       if (!currentUser) {
         pendingRequestAfterSignIn = true;
         showFirebaseError("Sign in before starting a ticket reservation.");
@@ -2045,6 +2165,10 @@
           pendingRequestAfterSignIn = true;
         });
         accountControls?.open();
+        return;
+      }
+      if (!(await accountControls?.requireVerifiedEmail(currentUser))) {
+        showFirebaseError("Verify your email using the link sent to your inbox before reserving a ticket.");
         return;
       }
       if (!firestoreReady) {
@@ -2189,7 +2313,7 @@
     });
 
     async function initializeCheckout() {
-      if (!currentUser) return false;
+      if (!auth.currentUser) return false;
       try {
         showFirebaseError("Loading order status...");
         if (!orderDocumentId) orderDocumentId = createOrderDocumentId();
@@ -2197,29 +2321,31 @@
           const savedBuyerOrder = getBuyerOrder(orderDocumentId);
           if (savedBuyerOrder) reservationToken = savedBuyerOrder.reservationToken;
         }
-        if (!orderDocumentId || (!reservationToken && params.has("orderId"))) {
-          if (!reservationToken) {
-            throw reservationError("This order is not associated with this browser. Open it from your active order link.");
-          }
+        if (!reservationToken && !initialOrderIdParam) {
+          createReservationToken();
         }
-        if (!reservationToken) createReservationToken();
-        params.set("orderId", orderDocumentId);
-        params.set("reservationToken", reservationToken);
-        const initialUrl = new URL(window.location.href);
-        initialUrl.searchParams.set("orderId", orderDocumentId);
-        initialUrl.searchParams.set("reservationToken", reservationToken);
-        window.history.replaceState(null, "", initialUrl.toString());
+        syncOrderUrlParams();
         updateOrderReferences();
-        const savedState = await readSavedOrderState();
+        let savedState = await readSavedOrderState();
+        if (!savedState && initialOrderIdParam && !reservationToken) {
+          savedState = { unavailable: true, reason: "unavailable" };
+        }
         firestoreReady = true;
         restoreOrderState(savedState);
-        if (savedState) lastAppliedOrderFingerprint = getOrderFingerprint(savedState);
+        if (savedState && !savedState.unavailable) {
+          lastAppliedOrderFingerprint = getOrderFingerprint(savedState);
+        }
         if (!(savedState && savedState.unavailable)) clearFirebaseError();
         requestBuyBtn.disabled = Boolean(savedState && savedState.unavailable);
         return true;
       } catch (error) {
         console.error("Could not load the order state from Firestore.", error);
-        showFirebaseError("Order progress could not be loaded from Firestore. Check your connection and database permissions.");
+        const message = error && error.name === "ReservationError"
+          ? error.message
+          : error && error.code === "permission-denied" && initialOrderIdParam
+            ? getUnavailableOrderMessage("wrong_account")
+            : "Order progress could not be loaded from Firestore. Check your connection and database permissions.";
+        showFirebaseError(message);
         requestBuyBtn.disabled = true;
         return false;
       }
@@ -2235,8 +2361,13 @@
 
       if (!user) {
         firestoreReady = false;
-        requestBuyBtn.disabled = false;
-        clearFirebaseError();
+        if (initialOrderIdParam) {
+          requestBuyBtn.disabled = true;
+          showFirebaseError(getUnavailableOrderMessage("unauthenticated"));
+        } else {
+          requestBuyBtn.disabled = false;
+          clearFirebaseError();
+        }
         return;
       }
 
