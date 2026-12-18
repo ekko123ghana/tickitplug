@@ -1225,6 +1225,7 @@
 
     let pendingListing = null;
     let pendingListingSaved = false;
+    let publishingListing = false;
     let activeListingsRenderVersion = 0;
     let currentUser = getCurrentUser();
     const accountControls = mountAccountControls("accountControls");
@@ -1771,18 +1772,35 @@
       `;
 
       confirmationActions.querySelector("#editListingBtn").addEventListener("click", () => {
+        publishingListing = false;
         confirmationCard.classList.remove("visible");
         sellFormCard.style.display = "block";
         window.scrollTo({ top: 0, behavior: "smooth" });
       });
 
-      confirmationActions.querySelector("#confirmPublishBtn").addEventListener("click", async () => {
-        if (!(await savePendingListing())) return;
+      const publishButton = confirmationActions.querySelector("#confirmPublishBtn");
+      publishButton.addEventListener("click", async () => {
+        if (publishingListing || pendingListingSaved) return;
 
-        confirmationHeading.textContent = "Listing Published!";
-        confirmationSubtitle.textContent = "Your ticket listing is now live.";
-        confirmationActions.innerHTML = '<a href="index.html" class="btn btn-primary" style="text-decoration: none;">Browse All Events</a>';
-        showToast("Listing published! Payment is held safely until physical handover and buyer confirmation.");
+        publishingListing = true;
+        const originalText = publishButton.textContent;
+        publishButton.disabled = true;
+        publishButton.textContent = "Publishing...";
+
+        try {
+          if (!(await savePendingListing())) {
+            publishButton.disabled = false;
+            publishButton.textContent = originalText;
+            return;
+          }
+
+          confirmationHeading.textContent = "Listing Published!";
+          confirmationSubtitle.textContent = "Your ticket listing is now live.";
+          confirmationActions.innerHTML = '<a href="index.html" class="btn btn-primary" style="text-decoration: none;">Browse All Events</a>';
+          showToast("Listing published! Payment is held safely until physical handover and buyer confirmation.");
+        } finally {
+          publishingListing = false;
+        }
       });
     }
 
