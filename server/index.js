@@ -507,6 +507,14 @@ app.post("/release-payout", requireFirebaseUser, async (req, res) => {
     if (order.payoutStatus === "success") {
       return res.json({ status: "success", reference: order.payoutReference });
     }
+    if (order.payoutStatus === "manual_payout_required") {
+      return res.status(202).json({
+        status: "manual_payout_required",
+        reference: order.payoutReference,
+        message: order.payoutAdminMessage ||
+          "Paystack starter business accounts cannot initiate third-party payouts. Support/admin must arrange this seller payout manually."
+      });
+    }
     if (order.payoutStatus === "processing" || order.payoutStatus === "pending") {
       return res.json({ status: order.payoutStatus, reference: order.payoutReference });
     }
@@ -593,6 +601,11 @@ app.post("/release-payout", requireFirebaseUser, async (req, res) => {
       });
       return res.status(202).json({ status: "pending", reference });
     } catch (error) {
+      const manualPayoutRequired =
+        error.status === 400 &&
+        error.message === "You cannot initiate third party payouts as a starter business";
+      const payoutAdminMessage =
+        "Paystack starter business accounts cannot initiate third-party payouts. Support/admin must arrange this seller payout manually.";
       await db.runTransaction(async (transaction) => {
         const freshOrderSnapshot = await transaction.get(orderRef);
         if (!freshOrderSnapshot.exists) return;
@@ -601,14 +614,26 @@ app.post("/release-payout", requireFirebaseUser, async (req, res) => {
           freshOrder.payoutStatus === "processing" &&
           freshOrder.payoutReference === reference
         ) {
-          transaction.update(orderRef, {
-            payoutStatus: "failed",
+          const updates = {
+            payoutStatus: manualPayoutRequired ? "manual_payout_required" : "failed",
             payoutError: error.message,
             payoutUpdatedAt: Date.now(),
             updatedAt: Date.now()
-          });
+          };
+          if (manualPayoutRequired) {
+            updates.payoutAdminMessage = payoutAdminMessage;
+          }
+          transaction.update(orderRef, updates);
         }
       });
+      if (manualPayoutRequired) {
+        console.warn("Paystack requires manual seller payout processing.", { orderId, reference });
+        return res.status(202).json({
+          status: "manual_payout_required",
+          reference,
+          message: payoutAdminMessage
+        });
+      }
       console.error("Paystack payout transfer failed.", error);
       return sendError(res, 502, "Paystack could not start the seller payout.");
     }
