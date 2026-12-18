@@ -32,6 +32,8 @@ const firebaseConfig = {
   appId: "1:1007921785249:web:bfd9197de997934e8b03e0"
 };
 
+export const BACKEND_URL = String(globalThis.BACKEND_URL || "http://localhost:3000").replace(/\/+$/, "");
+
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);

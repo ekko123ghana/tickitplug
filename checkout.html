@@ -819,6 +819,7 @@
           <button type="button" id="confirmReceiptBtn" class="btn btn-success">
             Confirm Receipt &amp; Release Payout
           </button>
+          <p id="payoutStatusText" class="firebase-error hidden-block" role="status" aria-live="polite"></p>
 
           <div id="releaseConfirmBox" class="confirm-release-box hidden-block">
             <div>
@@ -876,6 +877,7 @@
 
   <script type="module">
     import {
+      BACKEND_URL,
       addDoc,
       auth,
       collection,
@@ -1000,6 +1002,7 @@
     const step3Unlocked = document.getElementById("step3Unlocked");
 
     const confirmReceiptBtn = document.getElementById("confirmReceiptBtn");
+    const payoutStatusText = document.getElementById("payoutStatusText");
     const releaseConfirmBox = document.getElementById("releaseConfirmBox");
     const cancelReleaseBtn = document.getElementById("cancelReleaseBtn");
     const finalReleaseBtn = document.getElementById("finalReleaseBtn");
@@ -1315,7 +1318,7 @@
       step2PayBlock.classList.remove("hidden-block");
     }
 
-    function showPaidState() {
+    function showPaidState(savedState = null) {
       requestStartBlock.classList.add("hidden-block");
       waitingBlock.classList.add("hidden-block");
       confirmedBanner.classList.remove("hidden-block");
@@ -1328,6 +1331,16 @@
       paymentStatusPill.innerHTML = '<span class="pill-dot"></span> Payment Held Safely';
       step3Locked.classList.add("hidden-block");
       step3Unlocked.classList.remove("hidden-block");
+      const receiptConfirmed = Boolean(savedState?.buyerReceiptConfirmedAt);
+      confirmReceiptBtn.classList.toggle("hidden-block", receiptConfirmed);
+      confirmReceiptBtn.disabled = receiptConfirmed;
+      payoutStatusText.classList.toggle("hidden-block", !receiptConfirmed);
+      if (receiptConfirmed) {
+        payoutStatusText.textContent = savedState.payoutStatus === "failed" ||
+          savedState.payoutStatus === "reversed"
+          ? "Receipt confirmed. The payout needs support review."
+          : "Receipt confirmed. The seller payout is being processed.";
+      }
       subscribeToChatMessages();
     }
 
@@ -1479,7 +1492,7 @@
       } else if (flowStage === "confirmed") {
         showConfirmedState();
       } else if (flowStage === "paid") {
-        showPaidState();
+        showPaidState(savedState);
       } else if (flowStage === "completed") {
         showCompletedState(savedState);
         void ensureSellerCompletedSales(savedState);
@@ -1835,11 +1848,8 @@
       if (!listingRef) {
         throw reservationError("This ticket does not have a Firestore listing.");
       }
-      if (
-        nextStage === "paid" &&
-        !(await accountControls?.requireVerifiedEmail(currentUser))
-      ) {
-        throw reservationError("Verify your email using the link sent to your inbox before buying a ticket.");
+      if (nextStage === "paid" || nextStage === "completed") {
+        throw reservationError("Payment and payout status are managed by the secure backend.");
       }
       const now = Date.now();
 
@@ -2234,14 +2244,41 @@
       }
     });
 
-    document.getElementById("payNowBtn").addEventListener("click", async () => {
+    document.getElementById("payNowBtn").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
       try {
-        await persistOrderStage("paid");
-        flowStage = "paid";
-        showPaidState();
-        clearFirebaseError();
+        const buyer = getCurrentUser();
+        if (!buyer || !buyer.email) {
+          throw new Error("Sign in with an email account before paying.");
+        }
+        if (!(await accountControls?.requireVerifiedEmail(buyer))) {
+          throw new Error("Verify your email using the link sent to your inbox before paying.");
+        }
+        const token = await buyer.getIdToken();
+        const response = await fetch(`${BACKEND_URL}/initialize-payment`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            amount: Math.round(order.priceGHS * order.qty * 100),
+            email: buyer.email,
+            orderId: orderDocumentId,
+            listingId: order.listingId
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Payment could not be initialized.");
+        if (typeof result.authorizationUrl !== "string") {
+          throw new Error("Paystack did not return a payment link.");
+        }
+        window.location.assign(result.authorizationUrl);
       } catch (error) {
-        handleOrderWriteError(error);
+        console.error("Could not initialize Paystack payment.", error);
+        showFirebaseError(error.message || "Payment could not be initialized.");
+        button.disabled = false;
       }
     });
 
@@ -2301,14 +2338,30 @@
     });
 
     finalReleaseBtn.addEventListener("click", async () => {
+      finalReleaseBtn.disabled = true;
       try {
-        await persistOrderStage("completed");
-        flowStage = "completed";
-        showCompletedState();
+        const buyer = getCurrentUser();
+        if (!buyer) throw new Error("Sign in with the buyer account before confirming receipt.");
+        const token = await buyer.getIdToken();
+        const response = await fetch(`${BACKEND_URL}/release-payout`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ orderId: orderDocumentId })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Payout could not be released.");
+        releaseConfirmBox.classList.add("hidden-block");
+        confirmReceiptBtn.classList.add("hidden-block");
+        payoutStatusText.textContent = "Receipt confirmed. The seller payout is being processed.";
+        payoutStatusText.classList.remove("hidden-block");
         clearFirebaseError();
-        window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (error) {
-        handleOrderWriteError(error);
+        console.error("Could not confirm receipt and release payout.", error);
+        showFirebaseError(error.message || "Payout could not be released.");
+        finalReleaseBtn.disabled = false;
       }
     });
 

@@ -1012,6 +1012,27 @@
             <div id="locationError" class="error-text">Please enter a clear meetup or venue gate location.</div>
           </div>
 
+          <div class="form-row form-section">
+            <div>
+              <label for="mobileMoneyName" class="form-label">MoMo Account Name</label>
+              <input type="text" id="mobileMoneyName" class="form-control" autocomplete="name" required />
+            </div>
+            <div>
+              <label for="mobileMoneyPhone" class="form-label">MoMo Number</label>
+              <input type="tel" id="mobileMoneyPhone" class="form-control" autocomplete="tel" placeholder="0241234567" required />
+            </div>
+          </div>
+          <div class="form-section">
+            <label for="mobileMoneyNetwork" class="form-label">MoMo Network</label>
+            <select id="mobileMoneyNetwork" class="form-control" required>
+              <option value="">Select a network</option>
+              <option value="MTN">MTN Mobile Money</option>
+              <option value="VOD">Telecel Cash</option>
+              <option value="ATL">AirtelTigo Money</option>
+            </select>
+            <div id="mobileMoneyError" class="error-text"></div>
+          </div>
+
           <!-- Safe Handover Reminder -->
           <div class="safety-note">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1085,6 +1106,7 @@
 
   <script type="module">
     import {
+      BACKEND_URL,
       addDoc,
       collection,
       db,
@@ -1178,6 +1200,10 @@
     const optPublicMeetup = document.getElementById("optPublicMeetup");
     const optVenueGate = document.getElementById("optVenueGate");
     const handoverLocation = document.getElementById("handoverLocation");
+    const mobileMoneyName = document.getElementById("mobileMoneyName");
+    const mobileMoneyPhone = document.getElementById("mobileMoneyPhone");
+    const mobileMoneyNetwork = document.getElementById("mobileMoneyNetwork");
+    const mobileMoneyError = document.getElementById("mobileMoneyError");
 
     const eventError = document.getElementById("eventError");
     const newEventNameError = document.getElementById("newEventNameError");
@@ -1227,7 +1253,7 @@
         (listing.handoverMethod === "Public Meetup" || listing.handoverMethod === "Venue Gate") &&
         typeof listing.location === "string" &&
         Number.isInteger(qty) &&
-        (qty > 0 || listing.status === "sold") &&
+        (qty > 0 || listing.status === "sold" || listing.status === "reserved") &&
         Number.isFinite(priceGHS) &&
         priceGHS > 0 &&
         Number.isFinite(gateGHS) &&
@@ -1279,16 +1305,10 @@
       if (!currentUser || orders === null) return;
 
       await Promise.all(listings.map(async (listing) => {
-        const matchingOrders = Object.values(orders).filter(
-          (order) => order.listingId === listing.listingId
-        );
         const isSold =
           listing.sold === true ||
           listing.status === "sold" ||
-          (Number(listing.qty) <= 0 && listing.status !== "reserved") ||
-          matchingOrders.some((order) =>
-            order.stage === "completed" || order.stage === "paid"
-          );
+          (Number(listing.qty) <= 0 && listing.status !== "reserved");
         const needsSync =
           isSold &&
           (
@@ -1347,8 +1367,7 @@
       if (
         listing.sold === true ||
         listing.status === "sold" ||
-        (Number(listing.qty) <= 0 && listing.status !== "reserved") ||
-        matchingOrders.some((order) => order.stage === "completed")
+        (Number(listing.qty) <= 0 && listing.status !== "reserved")
       ) {
         return "completed";
       }
@@ -1396,6 +1415,23 @@
       }
 
       try {
+        const token = await user.getIdToken();
+        const recipientResponse = await fetch(`${BACKEND_URL}/create-recipient`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            name: mobileMoneyName.value.trim(),
+            phoneNumber: mobileMoneyPhone.value.trim(),
+            network: mobileMoneyNetwork.value
+          })
+        });
+        const recipientResult = await recipientResponse.json();
+        if (!recipientResponse.ok) {
+          throw new Error(recipientResult.error || "Mobile money payout details could not be saved.");
+        }
         await addDoc(collection(db, "listings"), {
           ...pendingListing,
           sellerUid: user.uid,
@@ -1406,7 +1442,7 @@
         return true;
       } catch (error) {
         console.error("Unable to save the listing to Firestore.", error);
-        showToast("Your ticket listing could not be saved. Check your connection and database permissions.");
+        showToast(error.message || "Your ticket listing could not be saved. Check your connection and database permissions.");
         return false;
       }
     }
@@ -1469,7 +1505,9 @@
               : "Sign in to manage your listings."
           : completed
             ? "Handover complete. Payout released."
-            : "Editing and deleting are disabled while a buyer's order is active.";
+            : orderStage === "paid"
+              ? "Payment received and held in escrow. Payout follows buyer receipt confirmation."
+              : "Editing and deleting are disabled while a buyer's order is active.";
 
         return `
           <article class="active-listing-card" data-listing-id="${listingId}">
@@ -1480,7 +1518,7 @@
                 <span class="active-listing-tier">${escapeHTML(verificationLabel)} &bull; ${completedSales} completed sales &bull; ${ratingCount > 0 ? `${ratingAvg.toFixed(1)} &#9733; (${ratingCount} ratings)` : "No ratings yet"}</span>
               </div>
               <span class="active-listing-badge ${completed ? "completed" : locked ? "locked" : ""}">
-                ${completed ? "Completed" : !canManageListing ? (currentUser ? "Not your listing" : "Sign in required") : locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
+                ${completed ? "Completed" : orderStage === "paid" ? "Paid - escrow held" : !canManageListing ? (currentUser ? "Not your listing" : "Sign in required") : locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
               </span>
             </div>
             <div class="active-listing-details">
@@ -1985,6 +2023,16 @@
         if (errEl) errEl.classList.remove("visible");
       });
     });
+    [mobileMoneyName, mobileMoneyPhone, mobileMoneyNetwork].forEach((input) => {
+      input.addEventListener("input", () => {
+        input.classList.remove("invalid");
+        mobileMoneyError.classList.remove("visible");
+      });
+      input.addEventListener("change", () => {
+        input.classList.remove("invalid");
+        mobileMoneyError.classList.remove("visible");
+      });
+    });
 
     // Form Submission & Validation
     sellTicketForm.addEventListener("submit", (e) => {
@@ -2060,6 +2108,15 @@
       const locationVal = handoverLocation.value.trim();
       if (!locationVal) {
         flagError(handoverLocation, locationError, "Please enter a clear meetup or venue gate location.");
+      }
+
+      const momoPhone = mobileMoneyPhone.value.trim();
+      if (!mobileMoneyName.value.trim()) {
+        flagError(mobileMoneyName, mobileMoneyError, "Enter the name registered to your MoMo account.");
+      } else if (!/^(?:\+?233\d{9}|0\d{9})$/.test(momoPhone)) {
+        flagError(mobileMoneyPhone, mobileMoneyError, "Enter a valid Ghana mobile number.");
+      } else if (!mobileMoneyNetwork.value) {
+        flagError(mobileMoneyNetwork, mobileMoneyError, "Select your MoMo network.");
       }
 
       if (!isValid) {
