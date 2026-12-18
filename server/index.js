@@ -382,7 +382,7 @@ app.post("/initialize-payment", requireFirebaseUser, async (req, res) => {
     const { expectedAmount } = initialization;
 
     const currentUrl = new URL(req.get("origin") || "https://example.invalid");
-    const callbackUrl = new URL("/checkout.html", currentUrl.origin);
+    const callbackUrl = new URL("/tickitplug/checkout.html", currentUrl.origin);
     callbackUrl.searchParams.set("orderId", orderId);
 
     try {
