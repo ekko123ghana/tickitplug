@@ -1385,6 +1385,16 @@
       return matchingOrders.some((order) => order.stage === "waiting") ? "expired" : null;
     }
 
+    function getPayoutStatusForListing(listing, orders) {
+      const activeOrder = listing.activeOrderId ? orders[listing.activeOrderId] : null;
+      return typeof activeOrder?.payoutStatus === "string" ? activeOrder.payoutStatus : "";
+    }
+
+    function isManualPayoutPending(payoutStatus) {
+      return payoutStatus === "manual_payout_required" ||
+        payoutStatus === "payout_processing";
+    }
+
     function hasActiveOrder(stage) {
       return stage === "waiting" || stage === "confirmed" || stage === "paid";
     }
@@ -1464,7 +1474,8 @@
         .filter(isManageableListing)
         .map((listing) => ({
           listing,
-          orderStage: orders === null ? null : getOrderStageForListing(listing, orders)
+          orderStage: orders === null ? null : getOrderStageForListing(listing, orders),
+          payoutStatus: orders === null ? "" : getPayoutStatusForListing(listing, orders)
         }));
       const sellerProfiles = await readSellerProfiles(listings);
 
@@ -1473,10 +1484,11 @@
         return;
       }
 
-      activeListingsList.innerHTML = activeListings.map(({ listing, orderStage }) => {
+      activeListingsList.innerHTML = activeListings.map(({ listing, orderStage, payoutStatus }) => {
         const payout = calculateListingPayout(listing.priceGHS);
         const orderStatusUnavailable = orders === null;
         const completed = orderStage === "completed";
+        const manualPayoutPending = isManualPayoutPending(payoutStatus);
         const canManageListing = Boolean(
           currentUser &&
           (!listing.sellerUid || listing.sellerUid === currentUser.uid)
@@ -1504,11 +1516,24 @@
             ? currentUser
               ? "This listing belongs to another seller."
               : "Sign in to manage your listings."
-          : completed
-            ? "Handover complete. Payout released."
+          : manualPayoutPending
+            ? "Buyer confirmed receipt. Payout is queued for manual release."
+            : completed
+              ? "Handover complete. Payout released."
             : orderStage === "paid"
               ? "Payment received and held in escrow. Payout follows buyer receipt confirmation."
               : "Editing and deleting are disabled while a buyer's order is active.";
+        const badgeLabel = manualPayoutPending
+          ? "Pending Manual Payout"
+          : completed
+            ? "Completed"
+            : orderStage === "paid"
+              ? "Paid - escrow held"
+              : !canManageListing
+                ? (currentUser ? "Not your listing" : "Sign in required")
+                : locked
+                  ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order")
+                  : "Active";
 
         return `
           <article class="active-listing-card" data-listing-id="${listingId}">
@@ -1519,7 +1544,7 @@
                 <span class="active-listing-tier">${escapeHTML(verificationLabel)} &bull; ${completedSales} completed sales &bull; ${ratingCount > 0 ? `${ratingAvg.toFixed(1)} &#9733; (${ratingCount} ratings)` : "No ratings yet"}</span>
               </div>
               <span class="active-listing-badge ${completed ? "completed" : locked ? "locked" : ""}">
-                ${completed ? "Completed" : orderStage === "paid" ? "Paid - escrow held" : !canManageListing ? (currentUser ? "Not your listing" : "Sign in required") : locked ? (orderStatusUnavailable ? "Order status unavailable" : "Locked during active order") : "Active"}
+                ${badgeLabel}
               </span>
             </div>
             <div class="active-listing-details">

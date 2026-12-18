@@ -1318,6 +1318,16 @@
       step2PayBlock.classList.remove("hidden-block");
     }
 
+    function getPayoutStatusMessage(payoutStatus) {
+      if (payoutStatus === "manual_payout_required" || payoutStatus === "payout_processing") {
+        return "Receipt confirmed — payout queued for manual release";
+      }
+      if (payoutStatus === "failed" || payoutStatus === "reversed") {
+        return "Receipt confirmed. The payout needs support review.";
+      }
+      return "Receipt confirmed. The seller payout is being processed.";
+    }
+
     function showPaidState(savedState = null) {
       requestStartBlock.classList.add("hidden-block");
       waitingBlock.classList.add("hidden-block");
@@ -1336,10 +1346,7 @@
       confirmReceiptBtn.disabled = receiptConfirmed;
       payoutStatusText.classList.toggle("hidden-block", !receiptConfirmed);
       if (receiptConfirmed) {
-        payoutStatusText.textContent = savedState.payoutStatus === "failed" ||
-          savedState.payoutStatus === "reversed"
-          ? "Receipt confirmed. The payout needs support review."
-          : "Receipt confirmed. The seller payout is being processed.";
+        payoutStatusText.textContent = getPayoutStatusMessage(savedState.payoutStatus);
       }
       subscribeToChatMessages();
     }
@@ -2355,7 +2362,7 @@
         if (!response.ok) throw new Error(result.error || "Payout could not be released.");
         releaseConfirmBox.classList.add("hidden-block");
         confirmReceiptBtn.classList.add("hidden-block");
-        payoutStatusText.textContent = "Receipt confirmed. The seller payout is being processed.";
+        payoutStatusText.textContent = getPayoutStatusMessage(result.status);
         payoutStatusText.classList.remove("hidden-block");
         clearFirebaseError();
       } catch (error) {
