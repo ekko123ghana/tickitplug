@@ -294,6 +294,12 @@ app.post("/initialize-payment", requireFirebaseUser, async (req, res) => {
   try {
     const reference = `payment_${orderId}_${crypto.randomBytes(6).toString("hex")}`;
     const initialization = await db.runTransaction(async (transaction) => {
+      const conflict = (reason, error, details = {}) => ({
+        error,
+        status: 409,
+        reason,
+        ...details
+      });
       const [orderSnapshot, listingSnapshot] = await Promise.all([
         transaction.get(orderRef),
         transaction.get(listingRef)
@@ -304,17 +310,43 @@ app.post("/initialize-payment", requireFirebaseUser, async (req, res) => {
       const order = orderSnapshot.data();
       const listing = listingSnapshot.data();
       const expectedAmount = orderTotalPesewas(order);
-      if (
-        order.buyerUid !== req.firebaseUser.uid ||
-        order.listingId !== listingId ||
-        order.stage !== "confirmed" ||
-        !expectedAmount ||
-        amount !== expectedAmount ||
-        listing.activeOrderId !== orderId ||
-        Number(listing.priceGHS) !== Number(order.priceGHS) ||
-        listing.sellerUid === req.firebaseUser.uid
-      ) {
-        return { error: "The order cannot be paid or the amount does not match.", status: 409 };
+      if (order.buyerUid !== req.firebaseUser.uid) {
+        return conflict("buyer_mismatch", "Only the buyer on this order can initialize payment.");
+      }
+      if (order.listingId !== listingId) {
+        return conflict("listing_mismatch", "The listing does not match this order.");
+      }
+      if (order.paymentStatus === "paid") {
+        return conflict("already_paid", "This order has already been paid.");
+      }
+      if (order.stage !== "confirmed") {
+        return conflict("order_not_confirmed", "The order must be confirmed before payment.");
+      }
+      if (!expectedAmount) {
+        return conflict("invalid_order_amount", "The order amount is invalid.");
+      }
+      if (amount !== expectedAmount) {
+        return conflict("amount_mismatch", "The received amount does not match the order.", {
+          expectedAmount,
+          receivedAmount: amount
+        });
+      }
+
+      const activeOrderId = isValidString(listing.activeOrderId) ? listing.activeOrderId : "";
+      const ownsReservationToken =
+        isValidString(order.reservationToken) &&
+        listing.reservationToken === order.reservationToken;
+      if (activeOrderId && activeOrderId !== orderId) {
+        return conflict("listing_already_locked", "The listing is locked by another order.");
+      }
+      if (activeOrderId !== orderId && !ownsReservationToken) {
+        return conflict("active_order_conflict", "This order no longer owns the listing lock.");
+      }
+      if (Number(listing.priceGHS) !== Number(order.priceGHS)) {
+        return conflict("listing_price_mismatch", "The listing price no longer matches the order.");
+      }
+      if (listing.sellerUid === req.firebaseUser.uid) {
+        return conflict("seller_cannot_buy", "The seller cannot initialize payment for their own listing.");
       }
       if (order.paymentStatus === "pending" && order.paymentAuthorizationUrl) {
         return {
@@ -323,10 +355,7 @@ app.post("/initialize-payment", requireFirebaseUser, async (req, res) => {
         };
       }
       if (order.paymentStatus === "initializing") {
-        return { error: "Payment initialization is already in progress.", status: 409 };
-      }
-      if (order.paymentStatus === "paid") {
-        return { error: "This order has already been paid.", status: 409 };
+        return conflict("payment_initializing", "Payment initialization is already in progress.");
       }
 
       transaction.update(orderRef, {
@@ -341,7 +370,8 @@ app.post("/initialize-payment", requireFirebaseUser, async (req, res) => {
       };
     });
     if (initialization.error) {
-      return sendError(res, initialization.status, initialization.error);
+      const { status, ...body } = initialization;
+      return res.status(status).json(body);
     }
     if (initialization.authorizationUrl) {
       return res.json({
